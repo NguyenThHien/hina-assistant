@@ -1,0 +1,88 @@
+# Run: docker compose up --build (reads private configuration from server/.env).
+x-model: &model
+  env_file: ./server/.env
+  init: true
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 600s
+
+services:
+  server:
+    build: ./server
+    env_file: ./server/.env
+    ports:
+      - "8000:8000"
+    environment:
+      HINA_PHOWHISPER_URL: http://asr:8000
+      HINA_PPOCR_URL: http://text:8000
+      HINA_VIETOCR_URL: http://ocr:8000
+      HINA_TARGET_DETECTOR_URL: http://objects:8000
+      HINA_SMOLVLM_URL: http://vlm:8000
+      HINA_MMS_URL: http://tts:8000
+      HINA_YOLO_URL: http://safety:8000
+    depends_on:
+      asr: {condition: service_healthy}
+      text: {condition: service_healthy}
+      ocr: {condition: service_healthy}
+      objects: {condition: service_healthy}
+      vlm: {condition: service_healthy}
+      tts: {condition: service_healthy}
+      safety: {condition: service_healthy}
+    init: true
+
+  asr:
+    <<: *model
+    build: {context: ./server, dockerfile: Dockerfile.models, args: {MODEL_EXTRA: model-asr}}
+    environment: {HINA_MODEL_KIND: asr, HF_HOME: /models/huggingface}
+    volumes: [asr-models:/models]
+
+  text:
+    <<: *model
+    build: {context: ./server, dockerfile: Dockerfile.models, args: {MODEL_EXTRA: model-text}}
+    environment: {HINA_MODEL_KIND: text, PADDLE_PDX_CACHE_HOME: /models/paddle}
+    volumes: [text-models:/models]
+
+  ocr:
+    <<: *model
+    build: {context: ./server, dockerfile: Dockerfile.models, args: {MODEL_EXTRA: model-ocr}}
+    environment: {HINA_MODEL_KIND: ocr, HINA_MODEL_CACHE_DIR: /models/vietocr}
+    volumes: [ocr-models:/models]
+
+  objects:
+    <<: *model
+    build: {context: ./server, dockerfile: Dockerfile.models, args: {MODEL_EXTRA: model-objects}}
+    environment: {HINA_MODEL_KIND: objects}
+    working_dir: /models
+    volumes: [object-models:/models]
+
+  safety:
+    <<: *model
+    build: {context: ./server, dockerfile: Dockerfile.models, args: {MODEL_EXTRA: model-objects}}
+    environment: {HINA_MODEL_KIND: objects}
+    working_dir: /models
+    volumes: [safety-models:/models]
+
+  vlm:
+    <<: *model
+    build: {context: ./server, dockerfile: Dockerfile.models, args: {MODEL_EXTRA: model-vlm}}
+    environment: {HINA_MODEL_KIND: vlm, HF_HOME: /models/huggingface}
+    volumes: [vlm-models:/models]
+
+  tts:
+    <<: *model
+    build: {context: ./server, dockerfile: Dockerfile.models, args: {MODEL_EXTRA: model-tts}}
+    environment: {HINA_MODEL_KIND: tts, HF_HOME: /models/huggingface}
+    volumes: [tts-models:/models]
+
+volumes:
+  asr-models:
+  text-models:
+  ocr-models:
+  object-models:
+  safety-models:
+  vlm-models:
+  tts-models:

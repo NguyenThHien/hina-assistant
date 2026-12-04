@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hina · Theo dõi xử lý</title>
+<style>
+  :root { --bg:#fff; --fg:#1d1d1f; --muted:#6b6b73; --line:#e4e4e8; --in:#e8f1ff; --ai:#f3ecff; --out:#e9f8ee; --bad:#ffe9e9; --warn:#fff6dd; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151518; --fg:#ececf0; --muted:#9a9aa3; --line:#2c2c33; --in:#1b2840; --ai:#2a2140; --out:#1b3324; --bad:#3e1d1d; --warn:#3a3218; } }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { position:sticky; top:0; background:var(--bg); border-bottom:1px solid var(--line); padding:10px 16px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; z-index:1; }
+  h1 { font-size:16px; margin:0; }
+  label { color:var(--muted); }
+  main { display:grid; grid-template-columns:260px 1fr; gap:16px; padding:16px; }
+  @media (max-width:760px) { main { grid-template-columns:1fr; } }
+  .card { border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:12px; }
+  .card img { width:100%; border-radius:6px; background:var(--line); min-height:80px; }
+  .muted { color:var(--muted); font-size:12px; }
+  table { width:100%; border-collapse:collapse; }
+  td { padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  td.t { white-space:nowrap; color:var(--muted); font-variant-numeric:tabular-nums; }
+  td.st { white-space:nowrap; font-weight:600; }
+  tr.recv td { background:var(--in); } tr.ai td { background:var(--ai); } tr.send td { background:var(--out); }
+  tr.bad td { background:var(--bad); } tr.alert td { background:var(--warn); }
+  code { font-size:12px; word-break:break-word; }
+  .rid { display:inline-block; min-width:28px; text-align:center; border-radius:6px; background:var(--line); padding:0 6px; }
+  input,textarea,button { font:inherit; padding:7px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+  textarea { width:100%; box-sizing:border-box; min-height:75px; }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.5 monospace; margin:5px 0; max-height:300px; overflow:auto; }
+  th { text-align:left; padding:8px; color:var(--muted); }
+  details { margin-bottom:5px; } audio { width:100%; margin-top:8px; }
+  .stage { font-weight:600; margin:8px 0; } .table-wrap { overflow:auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Hina · Theo dõi xử lý</h1>
+  <label><input type="checkbox" id="hideAlerts" checked> Ẩn chi tiết quét vật cản</label>
+  <label>Lọc phiên/lượt <input id="filter" placeholder="Mã phiên hoặc #1" size="15"></label>
+  <label><input type="checkbox" id="paused"> Tạm dừng</label>
+  <button id="clear">Xoá màn hình</button>
+  <span class="muted" id="status"></span>
+</header>
+<main>
+  <aside>
+    <div class="card">
+      <b>Kiểm tra NLU trực tiếp</b>
+      <p class="muted">Gõ câu để gọi API thật, bỏ qua micro và ASR.</p>
+      <form id="nluForm"><textarea id="nluText" maxlength="500" required placeholder="Đọc chữ giúp tôi"></textarea><button id="nluSubmit">Gửi đến NLU</button></form>
+      <pre id="nluOutput"></pre>
+    </div>
+    <div id="sessions"><p class="muted">Chưa có phiên nào kết nối.</p></div>
+    <p class="muted">Dữ liệu giữ trong bộ nhớ. Ảnh và bản thu mới nhất bị xóa khi phiên đóng. Chỉ truy cập màn này trên máy server.</p>
+  </aside>
+  <section class="table-wrap">
+    <table><thead><tr><th>Thời điểm</th><th>Phiên</th><th>Lượt</th><th>Giai đoạn</th><th>Đầu vào · đầu ra · lỗi</th></tr></thead><tbody id="rows"></tbody></table>
+  </section>
+</main>
+<script>
+const LABEL = {
+  'connect': 'Mobile kết nối', 'disconnect': 'Mobile ngắt kết nối',
+  'recv:audio': '⬇ Nhận audio', 'asr': 'ASR', 'nlu': 'NLU', 'route': 'OCR/VLM → câu trả lời',
+  'tts': 'TTS', 'send:tts': 'Gửi âm thanh WAV', 'send:result': 'Gửi kết quả', 'send:error': 'Trả lỗi',
+  'send:alert': '⬆ Gửi alert', 'send:pong': '⬆ pong', 'fail': 'Lỗi xử lý',
+  'asr:start': 'ASR đang nhận dạng', 'nlu:start': 'NLU đang phân loại',
+  'text_detection:start': 'Đang tìm vùng chữ', 'text_detection': 'PP-OCR tìm vùng chữ',
+  'ocr:start': 'VietOCR đang đọc', 'ocr': 'VietOCR đọc chữ',
+  'objects:start': 'Đang tìm vật cần đọc', 'objects': 'YOLO tìm vật',
+  'vision:start': 'SmolVLM đang phân tích', 'vision': 'SmolVLM trả lời',
+  'tts:start': 'MMS-TTS đang tổng hợp', 'mobile': 'Trạng thái điện thoại',
+  'safety:start': 'Đang quét vật cản', 'safety': 'Kết quả quét vật cản',
+  'recv:end': 'Yêu cầu kết thúc', 'recv:confirmation': 'Nhận xác nhận',
+  'confirmation': 'Đối chiếu lời xác nhận', 'session:end': 'Đã xác nhận kết thúc',
+  'cancel': 'Hủy lượt xử lý', 'discard': 'Bỏ kết quả đã cũ',
+  'send:safety_status': 'Trạng thái quét vật cản', 'send:session_ended': 'Phiên đã đóng',
+};
+const STATUS = {running:'Đang chạy', completed:'Hoàn tất', failed:'Lỗi', cancelled:'Đã hủy', skipped:'Bỏ qua', listening:'Đang ghi âm', waiting:'Đang xử lý', ready:'Sẵn sàng', ended:'Đã dừng'};
+let after = 0, hideBefore = 0, polling = false;
+const history = [];
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const time = (t) => new Date(t * 1000).toLocaleTimeString('vi-VN', {hour12:false}) + '.' + String(Math.floor(t * 1000) % 1000).padStart(3, '0');
+
+function kind(e) {
+  if (e.stage === 'fail' || e.stage === 'send:error' || e.ok === false || e.status === 'failed') return 'bad';
+  if (e.stage === 'send:alert') return 'alert';
+  if (e.stage.startsWith('recv') || e.stage === 'connect') return 'recv';
+  if (e.stage.startsWith('send')) return 'send';
+  return 'ai';
+}
+
+function details(e) {
+  const skip = new Set(['seq', 't', 'sid', 'rid', 'stage', 'type', 'request_id']);
+  return Object.entries(e).filter(([k]) => !skip.has(k))
+    .map(([k, v]) => {
+      const name = ({input:'Đầu vào',output:'Đầu ra',message:'Thông báo',reason:'Lý do',error:'Lỗi',ms:'Thời gian (ms)',status:'Trạng thái'})[k] || k;
+      return typeof v === 'object' && v !== null
+        ? `<details data-key="${esc(k)}"><summary>${esc(name)}</summary><pre>${esc(JSON.stringify(v,null,2))}</pre></details>`
+        : `<div><b>${esc(name)}</b>: ${esc(k === 'status' ? STATUS[v] || v : v)}</div>`;
+    }).join('');
+}
+
+function renderSessions(sessions) {
+  const ids = Object.keys(sessions);
+  if (!ids.length) { $('sessions').innerHTML = '<p class="muted">Chưa có phiên đang mở.</p>'; return; }
+  $('sessions').querySelectorAll('[data-sid]').forEach(card => { if (!sessions[card.dataset.sid]) card.remove(); });
+  if (!$('sessions').querySelector('[data-sid]')) $('sessions').innerHTML = '';
+  for (const sid of ids) {
+    const s = sessions[sid];
+    let card = Array.from($('sessions').children).find(c => c.dataset.sid === sid);
+    if (!card) {
+      card = document.createElement('div'); card.className = 'card'; card.dataset.sid = sid;
+      card.innerHTML = `<b>Phiên ${esc(sid.slice(0,8))}</b><div class="stage"></div><div class="muted info"></div><div class="muted">Ảnh gửi cùng câu hỏi</div><img class="question" alt="Ảnh đầu vào của câu hỏi"><div class="muted">Ảnh camera mới nhất</div><img class="live" alt="Ảnh camera mới nhất"><div class="muted">Bản thu đầu vào mới nhất</div><audio controls preload="none"></audio>`;
+      $('sessions').append(card);
+    }
+    card.querySelector('.stage').textContent = `${LABEL[s.stage] || s.stage} · ${STATUS[s.status] || s.status || ''}`;
+    card.querySelector('.info').textContent = `Lượt #${s.rid || 0} · ${s.count || 0} ảnh · ${s.message || ''}`;
+    const img = card.querySelector('.live'); img.hidden = !s.at;
+    const imageUrl = `/debug/frame/${encodeURIComponent(sid)}?t=${s.at}`;
+    if (s.at && img.getAttribute('src') !== imageUrl) img.src = imageUrl;
+    const question = card.querySelector('.question'); question.hidden = s.image_rid == null;
+    const questionUrl = `/debug/frame/${encodeURIComponent(sid)}?rid=${s.image_rid}`;
+    if (s.image_rid != null && question.getAttribute('src') !== questionUrl) question.src = questionUrl;
+    const audio = card.querySelector('audio'); audio.hidden = s.audio_rid == null;
+    const audioUrl = `/debug/audio/${encodeURIComponent(sid)}/${s.audio_rid}`;
+    if (s.audio_rid != null && audio.getAttribute('src') !== audioUrl) audio.src = audioUrl;
+  }
+}
+
+function renderRows() {
+  const opened = new Set(Array.from($('rows').querySelectorAll('details[open]')).map(d => d.closest('tr').dataset.seq + '/' + d.dataset.key));
+  const filter = $('filter').value.trim().toLowerCase();
+  const rows = history.filter(e => e.seq > hideBefore && e.stage !== 'send:pong'
+    && !($('hideAlerts').checked && (e.stage.startsWith('safety') || e.stage === 'send:alert' || e.stage === 'send:alert_clear'))
+    && (!filter || `${e.sid} #${e.rid}`.toLowerCase().includes(filter)));
+  $('rows').innerHTML = rows.slice().reverse().map(e => `<tr data-seq="${e.seq}" class="${kind(e)}"><td class="t">${time(e.t)}</td><td>${esc(e.sid.slice(0,8))}</td><td>${e.rid == null ? '' : `<span class="rid">#${e.rid}</span>`}</td><td class="st">${esc(LABEL[e.stage] || e.stage)}<div class="muted">${esc(STATUS[e.status] || e.status || '')}</div></td><td><code>${details(e)}</code></td></tr>`).join('');
+  $('rows').querySelectorAll('details').forEach(d => { d.open = opened.has(d.closest('tr').dataset.seq + '/' + d.dataset.key); });
+}
+
+async function tick() {
+  if ($('paused').checked || polling) return;
+  polling = true;
+  try {
+    const res = await fetch(`/debug/events?after=${after}`);
+    if (!res.ok) throw new Error('Không đọc được nhật ký');
+    const data = await res.json();
+    if (data.last_seq < after) { after = 0; hideBefore = 0; history.length = 0; renderRows(); return; }
+    history.push(...data.events);
+    if (history.length > 500) history.splice(0, history.length - 500);
+    if (data.events.length) renderRows();
+    if (data.events.length) after = data.events[data.events.length - 1].seq;
+    renderSessions(data.sessions);
+    $('status').textContent = 'Cập nhật ' + new Date().toLocaleTimeString('vi-VN', {hour12:false});
+  } catch (err) {
+    $('status').textContent = 'Mất kết nối tới server';
+  } finally {
+    polling = false;
+  }
+}
+$('clear').onclick = () => { $('rows').innerHTML = ''; hideBefore = after; };
+$('filter').oninput = renderRows;
+$('hideAlerts').onchange = renderRows;
+$('nluForm').onsubmit = async event => {
+  event.preventDefault(); $('nluSubmit').disabled = true; $('nluOutput').textContent = 'Đang gọi API NLU…';
+  try {
+    const response = await fetch('/debug/nlu', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:$('nluText').value})});
+    const result = await response.json();
+    $('nluOutput').textContent = JSON.stringify(result,null,2);
+  } catch (error) { $('nluOutput').textContent = 'Không gọi được API NLU.'; }
+  finally { $('nluSubmit').disabled = false; }
+};
+setInterval(tick, 1000);
+tick();
+</script>
+</body>
+</html>
