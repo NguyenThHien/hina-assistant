@@ -1,0 +1,1242 @@
+
+--- PAGE 1 ---
+1. ASR 
+Tên quy trình Nhận dạng giọng nói (Automatic Speech Recognition – ASR) 
+Thành phần 
+tham gia 
+Người dùng, Hệ thống (App), Hệ thống (Server). 
+Tiền điều kiện Phiên hỗ trợ đang hoạt động, kết nối WebSocket giữa App và Server được thiết lập, dữ 
+liệu âm thanh chứa yêu cầu của người dùng đã được thu nhận.  
+Hậu điều kiện Dữ liệu âm thanh chứa yêu cầu của người dùng được chuyển đổi thành văn bản và 
+chuyển đến module NLU để xử lý.  
+Kịch bản chính 1. Hệ thống (App) gửi dữ liệu âm thanh kèm mã định danh yêu cầu (request_id) 
+đến Server thông qua kết nối WebSocket và chờ xác nhận tiếp nhận trong tối 
+đa 2 giây kể từ khi gửi hoàn tất dữ liệu.  
+2. Hệ thống (Server) tiếp nhận dữ liệu âm thanh, gửi phản hồi 
+AUDIO_RECEIVED kèm mã định danh yêu cầu đến App, thực hiện kiểm tra 
+và tiền xử lý dữ liệu trong tối đa 1 giây; nếu dữ liệu hợp lệ, chuyển đến module 
+ASR để nhận dạng giọng nói.  
+3. Module ASR tiếp nhận dữ liệu âm thanh đã được tiền xử lý, thực hiện nhận 
+dạng giọng nói và trả về kết quả gồm văn bản (text) và độ tin cậy (confidence).  
+4. Hệ thống (Server) tiếp nhận kết quả nhận dạng, kiểm tra tính hợp lệ của văn 
+bản và độ tin cậy; nếu văn bản không rỗng và độ tin cậy lớn hơn 80%, chuyển 
+văn bản đến module NLU để tiếp tục xử lý.  
+Ngoại lệ 1a. Server không tiếp nhận được dữ liệu âm thanh:  
+1. Sau 2 giây kể từ khi gửi hoàn tất dữ liệu âm thanh, nếu không nhận được phản 
+hồi AUDIO_RECEIVED tương ứng với mã định danh yêu cầu và kết nối 
+WebSocket vẫn hoạt động, phát thông báo bằng giọng nói: “Không thể gửi yêu 
+cầu. Bạn vui lòng nói lại.” và quay về trạng thái lắng nghe sau khi phát xong 
+thông báo.   
+1b. Mất kết nối giữa App và Server tại bất kỳ bước nào trong quá trình xử lý.  
+1. Hệ thống thực hiện theo quy trình duy trì và khôi phục kết nối đã đặc tả.  
+2a. Dữ liệu âm thanh không hợp lệ  
+1. Hệ thống (Server) phát hiện dữ liệu âm thanh rỗng, sai định dạng, không thể 
+giải mã hoặc quá trình tiền xử lý vượt quá 1 giây, kết thúc xử lý yêu cầu và gửi 
+thông báo lỗi INVALID_AUDIO, kèm mã định danh yêu cầu đến App.  
+2. Hệ thống (App) tiếp nhận thông báo lỗi, phát thông báo bằng giọng nói: 
+“Không thể xử lý âm thanh. Bạn vui lòng nói lại.” và quay về trạng thái lắng 
+nghe sau khi phát xong thông báo.  
+3a. Module ASR không khả dụng, xảy ra lỗi hoặc vượt quá thời gian xử lý.  
+1. Hệ thống (Server) phát hiện module ASR không khả dụng, xảy ra lỗi trong quá 
+trình nhận dạng hoặc không trả về kết quả sau 5 giây kể từ thời điểm gửi dữ 
+liệu đến module ASR, kết thúc xử lý yêu cầu và gửi thông báo lỗi 
+ASR_UNAVAILABLE, ASR_PROCESSING_ERROR hoặc ASR_TIMEOUT 
+tương ứng, kèm mã định danh yêu cầu đến App.  
+2. Hệ thống (App) tiếp nhận thông báo lỗi, phát thông báo bằng giọng nói: “Hina 
+tạm thời không thể nhận dạng giọng nói. Bạn vui lòng thử lại sau.” và quay về 
+trạng thái lắng nghe sau khi phát xong thông báo.  
+4a. Kết quả nhận dạng giọng nói không hợp lệ.  
+1. Hệ thống (Server) phát hiện nội dung văn bản rỗng, chỉ chứa khoảng trắng, độ 
+tin cậy nhỏ hơn hoặc bằng 80% hoặc độ tin cậy không hợp lệ, loại bỏ kết quả 
+nhận dạng, kết thúc xử lý yêu cầu và gửi thông báo lỗi 
+ASR_EMPTY_RESULT, ASR_LOW_CONFIDENCE hoặc 
+ASR_INVALID_CONFIDENCE tương ứng, kèm mã định danh yêu cầu đến 
+App.  
+2. Hệ thống (App) tiếp nhận thông báo lỗi, phát thông báo bằng giọng nói: “Hina 
+chưa nghe rõ yêu cầu của bạn. Bạn vui lòng nói lại.” và quay về trạng thái lắng 
+nghe sau khi phát xong thông báo.  
+
+--- PAGE 2 ---
+2. NLU 
+Tên quy trình Xử lý ngôn ngữ tự nhiên (Natural Language Understanding – NLU).  
+Thành phần 
+tham gia 
+Người dùng, Hệ thống (App), Hệ thống (Server). 
+Tiền điều kiện Module ASR đã chuyển đổi thành công dữ liệu âm thanh chứa yêu cầu của người dùng 
+thành văn bản có độ tin cậy lớn hơn 80%.  
+Hậu điều kiện Ý định, phạm vi và đối tượng mục tiêu tương ứng với từng ý định được xác định, kiểm 
+tra hợp lệ và chuyển đến module điều phối xử lý.  
+Kịch bản chính 1. Module NLU tiếp nhận văn bản từ module ASR, gọi API kèm prompt để tách 
+yêu cầu, xác định ý định, phạm vi (scope) và đối tượng mục tiêu của từng ý 
+định trong tối đa 3 giây: 
+READ_TEXT (đọc chữ): đọc nguyên văn chữ. Phạm vi là toàn bộ ảnh 
+(FULL_IMAGE) nếu không nêu đối tượng, hoặc chữ trên đối tượng 
+(OBJECT) nếu có. 
+OBJECT_QUERY (hỏi đáp vật thể): hỏi phía trước có vật gì, có vật A, B, C 
+không, vị trí và khoảng cách. Phạm vi là các vật thể phía trước (OBJECT), có 
+thể gồm nhiều đối tượng hoặc không chỉ định. 
+DESCRIBE_SCENE (mô tả cảnh): mô tả chung khung cảnh phía trước. Phạm 
+vi là toàn cảnh (SCENE), không cần đối tượng. 
+SCENE_QA (hỏi đáp về cảnh): hỏi về bối cảnh, hoạt động chung trong ảnh. 
+Phạm vi là toàn cảnh (SCENE). 
+DETAIL_QA (hỏi đáp chi tiết): hỏi chi tiết của ảnh hoặc của vật trong ảnh, kể 
+cả khi cần đọc chữ trên vật. Phạm vi là chi tiết ảnh (FULL_IMAGE) hoặc đối 
+tượng (OBJECT). 
+GENERAL_QA (hỏi đáp ngoài lề): câu hỏi không liên quan đến ảnh, trong 
+phạm vi chính sách API VLM cho phép. Phạm vi NONE. 
+UNKNOWN: yêu cầu không thuộc các ý định trên hoặc thuộc nội dung nhạy 
+cảm không được hỗ trợ. Phạm vi NONE. 
+Kết quả trả về ở dạng JSON gồm request_id và danh sách intents; mỗi phần tử 
+gồm intent, intent_confidence, scope, target_obj, target_confidence, 
+target_status, query. 
+2. Hệ thống (Server) tiếp nhận kết quả NLU và kiểm tra cấu trúc dữ liệu, ý định, 
+phạm vi và đối tượng mục tiêu. Ý định phải được hỗ trợ và có độ tin cậy từ 
+80% trở lên. Nếu yêu cầu không nêu đối tượng và ý định không bắt buộc có 
+đối tượng thì giữ target_obj = null. Nếu có nêu đối tượng thì đối tượng phải rõ 
+ràng, phù hợp nội dung và có độ tin cậy từ 80% trở lên. Khi toàn bộ kết quả 
+hợp lệ, Server chuyển kết quả đến module điều phối xử lý.  
+
+--- PAGE 3 ---
+Ngoại lệ 1a. Module NLU không khả dụng, xảy ra lỗi hoặc vượt quá thời gian xử lý.  
+1. Hệ thống (Server) phát hiện module NLU không khả dụng, xảy ra lỗi hoặc 
+không trả về kết quả sau 3 giây, kết thúc yêu cầu hiện tại và gửi thông báo lỗi 
+NLU_UNAVAILABLE, NLU_PROCESSING_ERROR hoặc 
+NLU_TIMEOUT tương ứng kèm request_id đến App.  
+2. Hệ thống (App) tiếp nhận thông báo lỗi, phát thông báo bằng giọng nói: “Hina 
+tạm thời không thể xử lý yêu cầu. Bạn vui lòng thử lại sau.” và quay về trạng 
+thái lắng nghe. 
+2a. Kết quả NLU không hợp lệ.  
+1. Hệ thống (Server) phát hiện kết quả rỗng, sai cấu trúc, thiếu trường bắt buộc 
+hoặc giá trị độ tin cậy không hợp lệ, kết thúc yêu cầu hiện tại và gửi thông báo 
+lỗi NLU_INVALID_RESULT kèm request_id đến App.  
+2. Hệ thống (App) tiếp nhận thông báo lỗi, phát thông báo bằng giọng nói: “Hina 
+không thể xử lý yêu cầu vừa rồi. Bạn vui lòng nói lại.” và quay về trạng thái 
+lắng nghe.  
+2b. Không xác định được ý định hoặc độ tin cậy của ý định nhỏ hơn 80%.  
+1. Hệ thống (Server) tạm dừng điều phối, lưu kết quả NLU và gửi thông báo 
+INTENT_CLARIFICATION_REQUIRED kèm request_id và nội dung câu hỏi 
+làm rõ đến App.  
+2. Hệ thống (App) phát câu hỏi bằng giọng nói, ví dụ: “Bạn muốn Hina đọc chữ 
+hay mô tả đồ vật phía trước?”, chờ người dùng bắt đầu phản hồi trong tối đa 5 
+giây kể từ khi phát xong câu hỏi.  
+3. Hệ thống (Server) thực hiện ASR, kết hợp nội dung bổ sung với yêu cầu ban 
+đầu và thực hiện lại bước 1.  
+4. Nếu người dùng không phản hồi trong 5 giây, App gửi thông điệp 
+CLARIFICATION_TIMEOUT đến Server. Nếu không nhận được phản hồi 
+hoặc vẫn không xác định được ý định sau tối đa 2 lần làm rõ, Server kết thúc 
+yêu cầu và gửi thông báo NLU_CLARIFICATION_FAILED đến App.  
+5. Hệ thống (App) phát thông báo: “Hina chưa hiểu rõ yêu cầu của bạn. Bạn vui 
+lòng đưa ra yêu cầu mới.” và quay về trạng thái lắng nghe.  
+2c. Ý định nằm ngoài phạm vi chức năng được hỗ trợ.  
+1. Hệ thống (Server) xác định yêu cầu thuộc ý định UNKNOWN với độ tin cậy 
+lớn hơn hoặc bằng 80%, kết thúc yêu cầu hiện tại nếu không còn ý định hợp lệ 
+khác và gửi thông báo UNSUPPORTED_INTENT kèm request_id đến App.  
+2. Hệ thống (App) phát thông báo bằng giọng nói: “Hina chưa hỗ trợ yêu cầu này. 
+Bạn vui lòng đưa ra yêu cầu khác.” và quay về trạng thái lắng nghe.  
+2d. Xác định được đối tượng mục tiêu nhưng độ tin cậy nhỏ hơn 80%.  
+1. Hệ thống (Server) xác định đối tượng mục tiêu có độ tin cậy nhỏ hơn 80% 
+nhưng có một ứng viên rõ ràng, phù hợp với nội dung yêu cầu, lưu tạm thời kết 
+quả NLU, chuyển yêu cầu sang trạng thái chờ xác nhận và gửi thông báo 
+TARGET_CONFIRMATION_REQUIRED kèm request_id, đối tượng cần xác 
+nhận và nội dung câu hỏi đến App.  
+2. Hệ thống (App) phát câu hỏi xác nhận bằng giọng nói, ví dụ: “Bạn muốn Hina 
+đọc chữ trên chai nước, đúng không? Nếu không đúng, bạn hãy nói lại tên đồ 
+vật.” và chờ người dùng bắt đầu phản hồi trong tối đa 5 giây kể từ khi phát 
+xong câu hỏi.  
+3. Người dùng phản hồi xác nhận hoặc cung cấp thông tin đối tượng mới bằng 
+giọng nói.  
+4. Hệ thống (App) thu nhận và gửi dữ liệu âm thanh phản hồi kèm request_id đến 
+Server.  
+5. Hệ thống (Server) thực hiện ASR và phân tích nội dung phản hồi. Nếu người 
+dùng đồng ý, đánh dấu đối tượng đã được xác nhận (USER_CONFIRMED) và 
+tiếp tục bước 2. Nếu người dùng cung cấp đối tượng mới, kết hợp thông tin bổ 
+sung với yêu cầu ban đầu và thực hiện lại bước 1. Nếu người dùng phủ nhận 
+nhưng không cung cấp đối tượng mới hoặc phản hồi không rõ ràng, thực hiện 
+ngoại lệ 2e.  
+
+--- PAGE 4 ---
+Tên quy trình Xử lý ngôn ngữ tự nhiên (Natural Language Understanding – NLU).  
+6. Nếu người dùng không phản hồi trong 5 giây, kết nối vẫn hoạt động và quá 
+trình thu nhận âm thanh không xảy ra lỗi, Hệ thống (App) gửi thông điệp 
+CONFIRMATION_TIMEOUT kèm request_id đến Server.  
+7. Hệ thống (Server) tạm chấp nhận đối tượng đã đề xuất đối với yêu cầu thông 
+thường, đánh dấu trạng thái IMPLICIT_ACCEPTED và tiếp tục bước 2. Đối 
+với yêu cầu liên quan đến an toàn, sức khỏe hoặc thông tin quan trọng, không 
+tự động chấp nhận đối tượng mà thực hiện ngoại lệ 2e.  
+2e. Không xác định được đối tượng mục tiêu hoặc thiếu đối tượng mục tiêu bắt 
+buộc.  
+1. Hệ thống (Server) phát hiện người dùng có đề cập đến đối tượng nhưng NLU 
+không xác định được, có nhiều đối tượng ứng viên chưa thể phân biệt hoặc ý 
+định bắt buộc có đối tượng nhưng target_obj = null, lưu tạm thời kết quả NLU 
+và gửi thông báo TARGET_CLARIFICATION_REQUIRED kèm request_id 
+và nội dung câu hỏi làm rõ đến App.  
+2. Hệ thống (App) phát câu hỏi bằng giọng nói, ví dụ: “Bạn muốn Hina tìm đồ 
+vật nào?” và chờ người dùng bắt đầu phản hồi trong tối đa 5 giây kể từ khi phát 
+xong câu hỏi.  
+3. Người dùng cung cấp thông tin đối tượng mục tiêu bằng giọng nói.  
+4. Hệ thống (App) thu nhận và gửi dữ liệu âm thanh bổ sung kèm request_id đến 
+Server.  
+5. Hệ thống (Server) thực hiện ASR, kết hợp thông tin bổ sung với yêu cầu ban 
+đầu và thực hiện lại bước 1.  
+6. Nếu người dùng không phản hồi trong 5 giây, App gửi thông điệp 
+CLARIFICATION_TIMEOUT đến Server. Nếu không nhận được phản hồi 
+hoặc vẫn không xác định được đối tượng sau tối đa 2 lần làm rõ, Server kết 
+thúc yêu cầu và gửi thông báo TARGET_CLARIFICATION_FAILED đến 
+App.  
+7. Hệ thống (App) phát thông báo: “Hina chưa xác định được đồ vật bạn muốn 
+hỏi. Bạn vui lòng đưa ra yêu cầu mới.” và quay về trạng thái lắng nghe.  
+2f. Yêu cầu chứa nhiều ý định nhưng chỉ một phần ý định hợp lệ.  
+1. Hệ thống (Server) lưu các ý định hợp lệ, thực hiện xác nhận hoặc làm rõ các ý 
+định còn lại theo ngoại lệ tương ứng. Nếu sau tối đa 2 lượt làm rõ vẫn còn ý 
+định không hợp lệ, Server chỉ chuyển các ý định hợp lệ và có thể thực hiện độc 
+lập đến module điều phối, đồng thời gửi thông báo NLU_PARTIAL_RESULT 
+kèm nội dung yêu cầu có thể và không thể thực hiện đến App.  
+2. Hệ thống (App) phát thông báo tương ứng bằng giọng nói, ví dụ: “Hina sẽ đọc 
+chữ trên hộp sữa nhưng chưa xác định được đồ vật bạn muốn tìm.” và tiếp tục 
+chờ kết quả xử lý.  
+Ngoại lệ chung: Mất kết nối giữa App và Server. Hệ thống thực hiện theo quy trình 
+duy trì và khôi phục kết nối đã đặc tả.  
+ 
+ 
+ 
+
+--- PAGE 5 ---
+3. TTS 
+Tên quy trình Tổng hợp giọng nói (Text-to-Speech – TTS).  
+Thành phần 
+tham gia 
+Người dùng, Hệ thống (App), Hệ thống (Server). 
+Tiền điều kiện Hệ thống (Server) đã có nội dung phản hồi hợp lệ dưới dạng văn bản cần truyền đạt đến 
+người dùng.  
+Hậu điều kiện Nội dung phản hồi được chuyển đổi thành âm thanh và phát đến người dùng thông qua 
+ứng dụng Hina.  
+Kịch bản chính 1. Module TTS tiếp nhận nội dung văn bản cần phản hồi, thực hiện tổng hợp giọng nói 
+trong tối đa 3 giây và trả về dữ liệu âm thanh (audio).  
+2. Hệ thống (Server) tiếp nhận kết quả từ module TTS, kiểm tra tính hợp lệ của dữ liệu 
+âm thanh; nếu hợp lệ, gửi dữ liệu âm thanh kèm mã định danh yêu cầu (request_id) đến 
+App thông qua kết nối WebSocket.  
+3. Hệ thống (App) tiếp nhận dữ liệu âm thanh, thực hiện giải mã và phát nội dung phản 
+hồi bằng giọng nói đến người dùng.  
+Ngoại lệ 1a. Module TTS không khả dụng, xảy ra lỗi hoặc vượt quá thời gian xử lý.  
+1. Hệ thống (Server) phát hiện module TTS không khả dụng, xảy ra lỗi hoặc 
+không trả về kết quả sau 3 giây kể từ thời điểm bắt đầu xử lý, dừng quá trình 
+tổng hợp giọng nói và gửi nội dung văn bản gốc (text) kèm request_id và thông 
+điệp TTS_FALLBACK đến App thông qua kết nối WebSocket.  
+2. Hệ thống (App) tiếp nhận nội dung văn bản, sử dụng dịch vụ TTS tích hợp trên 
+thiết bị di động để chuyển đổi văn bản thành âm thanh và phát nội dung phản 
+hồi đến người dùng.  
+2a. Dữ liệu âm thanh trả về từ module TTS không hợp lệ.  
+1. Hệ thống (Server) phát hiện dữ liệu âm thanh rỗng, sai định dạng hoặc không 
+thể giải mã, loại bỏ dữ liệu âm thanh và thực hiện phương án gửi văn bản thay 
+thế theo ngoại lệ 1a.  
+3a. App không thể giải mã dữ liệu âm thanh nhận được từ Server.  
+1. Hệ thống (App) phát hiện dữ liệu âm thanh không thể giải mã, gửi thông điệp 
+AUDIO_DECODE_ERROR kèm request_id đến Server để yêu cầu nội dung 
+văn bản thay thế.  
+2. Hệ thống (Server) truy xuất nội dung văn bản tương ứng với yêu cầu và gửi nội 
+dung văn bản kèm thông điệp TTS_FALLBACK đến App.  
+3. Hệ thống (App) tiếp nhận và xử lý nội dung văn bản theo bước 1a.2.  
+3b. Dịch vụ TTS trên thiết bị không khả dụng hoặc xảy ra lỗi khi tổng hợp giọng 
+nói.  
+1. Hệ thống (App) dừng quá trình tổng hợp giọng nói, hiển thị nội dung văn bản 
+phản hồi trên giao diện có hỗ trợ TalkBack, đồng thời phát tín hiệu rung và 
+thông báo âm thanh được lưu sẵn: “Hina không thể phát nội dung phản hồi 
+bằng giọng nói.” nếu thiết bị vẫn có khả năng phát âm thanh.  
+3c. Thiết bị không thể phát âm thanh.  
+1. Hệ thống (App) phát hiện lỗi phát âm thanh, dừng quá trình phát, phát tín hiệu 
+rung và hiển thị thông báo lỗi trên giao diện.  
+Ngoại lệ chung: Mất kết nối giữa App và Server. Hệ thống thực hiện theo quy trình 
+duy trì và khôi phục kết nối đã đặc tả.  
+4. OCR chức năng đọc chữ  
+Use case Đọc chữ 
+Actor  Người dùng (app) 
+Tiền điều kiện  Phiên hỗ trợ đang hoạt động. Hệ thống đang thu nhận dữ liệu âm thanh và hình ảnh từ thiết bị. 
+Hậu điều kiện Nội dung văn bản được nhận diện theo đúng phạm vi yêu cầu của người dùng và chuyển đến quy trình TTS. 
+
+--- PAGE 6 ---
+Use case Đọc chữ 
+Kịch bản chính 
+1. Người dùng đưa ra yêu cầu đọc toàn bộ chữ trong khung hình hoặc đọc chữ trên một 
+đối tượng cụ thể bằng giọng nói. 
+2. Hệ thống (App) thu nhận dữ liệu âm thanh chứa yêu cầu của người dùng và gửi đến 
+Server thông qua kết nối WebSocket. 
+3. Hệ thống (Server) tiếp nhận dữ liệu âm thanh, thực hiện quy trình ASR và NLU, xác 
+định ý định READ_TEXT và đối tượng mục tiêu (target_obj) tương ứng. Sau khi kết quả 
+NLU được kiểm tra hợp lệ, Server lấy khung hình gần nhất có thời gian thu nhận không 
+quá 1 giây tính đến thời điểm bắt đầu xử lý. Nếu target_obj = null và trạng thái đối tượng 
+là NO_TARGET, Server chuyển toàn bộ hình ảnh đến module OCR và tiếp tục bước 5. 
+Nếu target_obj khác null, Server chuyển hình ảnh và thông tin đối tượng mục tiêu đến 
+module Detection. 
+4. Module Detection tiếp nhận hình ảnh và thông tin đối tượng mục tiêu, thực hiện phát 
+hiện đối tượng trong tối đa 3 giây, xác định đối tượng phù hợp với tên gọi, thuộc tính và 
+đặc điểm được cung cấp trong yêu cầu của người dùng, có độ tin cậy lớn hơn hoặc bằng 
+80%; xác định tọa độ vùng bao quanh đối tượng, cắt vùng ảnh chứa đối tượng từ hình ảnh 
+ban đầu và chuyển vùng ảnh đã cắt đến module OCR. 
+5. Module OCR tiếp nhận hình ảnh theo phạm vi đã xác định, thực hiện tiền xử lý hình 
+ảnh nhằm cải thiện chất lượng nhận diện văn bản; thực hiện phát hiện các vùng chứa văn 
+bản (Text Detection), xác định tọa độ và cắt từng vùng văn bản; thực hiện nhận diện nội 
+dung trên từng vùng (Text Recognition), trả về danh sách kết quả gồm tọa độ vùng văn 
+bản, nội dung văn bản nhận diện được và độ tin cậy tương ứng. Tổng thời gian xử lý của 
+module OCR không vượt quá 5 giây. 
+6. Hệ thống (Server) tiếp nhận kết quả OCR, kiểm tra tính hợp lệ của từng vùng văn bản 
+và độ tin cậy của nội dung nhận diện; giữ lại các kết quả có độ tin cậy lớn hơn hoặc bằng 
+80%, loại bỏ các kết quả trùng lặp, sắp xếp nội dung theo thứ tự đọc phù hợp với bố cục 
+văn bản, tổng hợp thành nội dung phản hồi hoàn chỉnh, không tự ý bổ sung hoặc thay đổi 
+ý nghĩa của văn bản gốc và chuyển nội dung phản hồi đến quy trình TTS. 
+
+--- PAGE 7 ---
+Ngoại lệ  
+3a. Không nhận dạng được yêu cầu, không xác định được ý định hoặc đối tượng mục 
+tiêu. 
+3a.1. Hệ thống thực hiện theo các ngoại lệ tương ứng trong quy trình ASR và NLU. 
+3b. Không có dữ liệu hình ảnh hợp lệ. 
+3b.1. Hệ thống (Server) phát hiện không có dữ liệu hình ảnh, hình ảnh không thể giải mã 
+hoặc khung hình gần nhất có thời gian thu nhận vượt quá 1 giây, chờ khung hình hợp lệ 
+tiếp theo trong tối đa 2 giây. Nếu nhận được khung hình hợp lệ, tiếp tục bước 3; nếu 
+không, kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi: “Hina chưa nhận được hình 
+ảnh từ camera. Bạn vui lòng kiểm tra camera và thử lại.” và chuyển đến quy trình TTS. 
+4a. Module Detection không khả dụng, xảy ra lỗi hoặc vượt quá thời gian xử lý. 
+4a.1. Hệ thống (Server) phát hiện module Detection không khả dụng, xảy ra lỗi hoặc 
+không trả về kết quả sau 3 giây kể từ thời điểm bắt đầu xử lý, kết thúc xử lý yêu cầu hiện 
+tại, tạo nội dung phản hồi: “Hina tạm thời không thể xác định đồ vật cần đọc chữ. Bạn vui 
+lòng thử lại sau.” và chuyển đến quy trình TTS. 
+4b. Không phát hiện được đối tượng mục tiêu hoặc kết quả phát hiện không đạt độ 
+tin cậy yêu cầu. 
+4b.1. Hệ thống (Server) xác định kết quả Detection không chứa đối tượng phù hợp với yêu 
+cầu hoặc các đối tượng phù hợp đều có độ tin cậy nhỏ hơn 80%, kết thúc xử lý yêu cầu 
+hiện tại, không tự động chuyển sang đọc toàn bộ hình ảnh, tạo nội dung phản hồi tương 
+ứng với đối tượng mục tiêu, ví dụ: “Hina chưa xác định được hộp sữa trong khung hình. 
+Bạn vui lòng hướng camera về phía hộp sữa và thử lại.” và chuyển đến quy trình TTS. 
+4c. Phát hiện nhiều đối tượng phù hợp với yêu cầu của người dùng. 
+4c.1. Hệ thống (Server) xác định có nhiều đối tượng cùng phù hợp với tên gọi và các đặc 
+điểm được cung cấp trong yêu cầu nhưng không đủ thông tin để xác định chính xác đối 
+tượng cần đọc chữ, không tự ý lựa chọn đối tượng có độ tin cậy cao nhất, kết thúc xử lý 
+yêu cầu hiện tại, tạo nội dung phản hồi, ví dụ: “Hina phát hiện nhiều hộp sữa trong khung 
+hình. Bạn vui lòng hướng camera gần hơn về phía hộp sữa cần đọc chữ hoặc mô tả rõ hơn 
+đối tượng.” và chuyển đến quy trình TTS. 
+4d. Không thể cắt được vùng ảnh chứa đối tượng mục tiêu. 
+4d.1. Hệ thống (Server) phát hiện tọa độ vùng bao quanh đối tượng không hợp lệ, vùng 
+ảnh sau khi cắt bị rỗng hoặc không thể sử dụng làm đầu vào cho module OCR, kết thúc xử 
+lý yêu cầu hiện tại, tạo nội dung phản hồi: “Hina chưa thu nhận được hình ảnh rõ ràng của 
+đồ vật cần đọc chữ. Bạn vui lòng điều chỉnh camera và thử lại.” và chuyển đến quy trình 
+TTS. 
+5a. Module OCR không khả dụng, xảy ra lỗi hoặc vượt quá thời gian xử lý. 
+5a.1. Hệ thống (Server) phát hiện module OCR không khả dụng, xảy ra lỗi trong quá trình 
+tiền xử lý hình ảnh, phát hiện vùng văn bản, nhận diện nội dung văn bản hoặc không trả về 
+kết quả sau 5 giây kể từ thời điểm bắt đầu xử lý, kết thúc xử lý yêu cầu hiện tại, tạo nội 
+dung phản hồi: “Hina tạm thời không thể đọc chữ. Bạn vui lòng thử lại sau.” và chuyển 
+đến quy trình TTS. 
+5b. Không phát hiện được vùng chứa văn bản. 
+5b.1. Hệ thống (Server) xác định kết quả Text Detection không chứa vùng văn bản nào, 
+kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi theo phạm vi đọc chữ: nếu đọc toàn 
+bộ hình ảnh, thông báo “Hina chưa phát hiện được chữ trong khung hình. Bạn vui lòng 
+điều chỉnh camera và thử lại.”; nếu đọc chữ trên đối tượng cụ thể, thông báo “Hina chưa 
+phát hiện được chữ trên đồ vật bạn yêu cầu. Bạn vui lòng hướng camera về phía có chữ 
+của đồ vật và thử lại.” Sau đó chuyển nội dung phản hồi đến quy trình TTS. 
+6a. Kết quả OCR không hợp lệ. 
+6a.1. Hệ thống (Server) phát hiện kết quả OCR sai cấu trúc, thiếu thông tin bắt buộc hoặc 
+không thể xác định được tính hợp lệ của kết quả nhận diện, kết thúc xử lý yêu cầu hiện tại, 
+tạo nội dung phản hồi: “Hina không thể xử lý nội dung văn bản vừa nhận diện. Bạn vui 
+lòng thử lại.” và chuyển đến quy trình TTS. 
+6b. Không nhận diện được nội dung văn bản hoặc toàn bộ nội dung nhận diện không 
+đạt độ tin cậy yêu cầu. 
+
+--- PAGE 8 ---
+Use case Đọc chữ 
+6b.1. Hệ thống (Server) xác định hình ảnh có chứa vùng văn bản nhưng kết quả nhận diện 
+của tất cả các vùng đều rỗng hoặc có độ tin cậy nhỏ hơn 80%, kết thúc xử lý yêu cầu hiện 
+tại, tạo nội dung phản hồi: “Hina phát hiện có chữ nhưng chưa đọc rõ nội dung. Bạn vui 
+lòng đưa camera lại gần, giữ camera ổn định hoặc điều chỉnh ánh sáng và thử lại.” và 
+chuyển đến quy trình TTS. 
+6c. Chỉ nhận diện được một phần nội dung văn bản. 
+6c.1. Hệ thống (Server) xác định chỉ một phần các vùng văn bản có kết quả nhận diện đạt 
+độ tin cậy lớn hơn hoặc bằng 80%, giữ lại nội dung nhận diện hợp lệ, sắp xếp theo thứ tự 
+đọc, đánh dấu vị trí các đoạn văn bản không đọc được bằng nội dung “Đoạn chữ không 
+đọc rõ”, bổ sung thông báo “Hina chỉ đọc được một phần nội dung văn bản” vào đầu nội 
+dung phản hồi và chuyển kết quả đến quy trình TTS. 
+Ngoại lệ chung: Mất kết nối giữa App và Server tại bất kỳ bước nào. Hệ thống thực 
+hiện theo quy trình duy trì và khôi phục kết nối đã đặc tả. 
+5. Kịch bản tìm vật  
+ 
+Use case Tìm đồ vật 
+Actor  Người dùng (app) 
+Tiền điều kiện  Phiên hỗ trợ đang hoạt động. Hệ thống đang thu nhận dữ liệu âm thanh và hình ảnh từ thiết bị. 
+Hậu điều kiện Thông tin về các đồ vật được phát hiện trong khung hình hoặc thông tin về đối tượng mục tiêu được xác định theo đúng yêu cầu của người dùng và chuyển đến quy trình TTS. 
+
+--- PAGE 9 ---
+Use case Tìm đồ vật 
+Kịch bản chính 
+1. Người dùng đưa ra yêu cầu nhận diện các đồ vật trong môi trường phía trước hoặc tìm 
+kiếm một đồ vật cụ thể bằng giọng nói. 
+2. Hệ thống (App) thu nhận dữ liệu âm thanh chứa yêu cầu của người dùng và gửi đến 
+Server thông qua kết nối WebSocket. 
+3. Hệ thống (Server) tiếp nhận dữ liệu âm thanh, thực hiện quy trình ASR và NLU, xác 
+định ý định OBJECT_QUERY, đối tượng mục tiêu (target_obj) và nội dung yêu cầu tương 
+ứng của người dùng. Sau khi kết quả NLU được kiểm tra hợp lệ, Server lấy khung hình 
+gần nhất có thời gian thu nhận không quá 1 giây tính đến thời điểm bắt đầu xử lý và 
+chuyển hình ảnh đến module Detection. 
+4. Module Detection tiếp nhận hình ảnh, thực hiện tiền xử lý hình ảnh, phát hiện và phân 
+loại các đối tượng xuất hiện trong khung hình, loại bỏ các vùng phát hiện trùng lặp của 
+cùng một đối tượng và trả về danh sách kết quả gồm tên đối tượng (label), độ tin cậy 
+(confidence) và tọa độ vùng bao quanh đối tượng (bounding_box). Tổng thời gian xử lý 
+của module Detection không vượt quá 3 giây. 
+5. Hệ thống (Server) tiếp nhận kết quả Detection, kiểm tra tính hợp lệ của từng đối tượng, 
+loại bỏ các kết quả có tọa độ không hợp lệ hoặc độ tin cậy nhỏ hơn 80%, chuẩn hóa tên gọi 
+đối tượng và đối chiếu danh sách đối tượng hợp lệ với yêu cầu của người dùng theo hai 
+trường hợp: 
+– Trường hợp nhận diện đồ vật chung: Nếu target_obj = null và trạng thái đối tượng là 
+NO_TARGET, Server sử dụng toàn bộ danh sách đối tượng hợp lệ, nhóm các đối tượng 
+cùng loại, xác định số lượng và vị trí tương đối của từng đối tượng trong khung hình. 
+– Trường hợp tìm đồ vật cụ thể: Nếu target_obj khác null và đã được NLU kiểm tra hợp lệ, 
+Server đối chiếu tên gọi, từ đồng nghĩa và các thuộc tính được cung cấp trong yêu cầu với 
+danh sách đối tượng phát hiện được, lựa chọn các đối tượng phù hợp, xác định số lượng và 
+vị trí tương đối của từng đối tượng. Nếu yêu cầu chứa nhiều đối tượng mục tiêu, Server 
+thực hiện đối chiếu độc lập đối với từng đối tượng. 
+6. Hệ thống (Server) xác định vị trí tương đối của các đối tượng dựa trên tọa độ vùng bao 
+quanh đối tượng và kích thước khung hình, phân loại vị trí theo ba vùng: bên trái, chính 
+giữa và bên phải. Server tổng hợp nội dung phản hồi theo phạm vi yêu cầu của người dùng, 
+bao gồm tên đối tượng, số lượng và vị trí tương đối; không bổ sung thông tin chưa được 
+xác định từ kết quả xử lý. Ví dụ, đối với yêu cầu nhận diện chung: “Phía trước bạn có một 
+chiếc bàn ở chính giữa, hai chiếc ghế ở bên trái và một chai nước ở bên phải.” Đối với yêu 
+cầu tìm đồ vật cụ thể: “Hina phát hiện một chai nước ở phía bên phải khung hình.” Sau đó, 
+Server chuyển nội dung phản hồi đến quy trình TTS. 
+
+--- PAGE 10 ---
+Ngoại lệ  
+3a. Không nhận dạng được yêu cầu, không xác định được ý định hoặc đối tượng mục 
+tiêu. 
+3a.1. Hệ thống thực hiện theo các ngoại lệ tương ứng trong quy trình ASR và NLU. Không 
+tự động chuyển yêu cầu tìm đồ vật cụ thể thành yêu cầu nhận diện toàn bộ đồ vật khi chưa 
+xác định được đối tượng mục tiêu. 
+3b. Không có dữ liệu hình ảnh hợp lệ. 
+3b.1. Hệ thống (Server) phát hiện không có dữ liệu hình ảnh, hình ảnh không thể giải mã 
+hoặc khung hình gần nhất có thời gian thu nhận vượt quá 1 giây, chờ khung hình hợp lệ 
+tiếp theo trong tối đa 2 giây. Nếu nhận được khung hình hợp lệ, tiếp tục bước 3; nếu không, 
+kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi: “Hina chưa nhận được hình ảnh từ 
+camera. Bạn vui lòng kiểm tra camera và thử lại.” và chuyển đến quy trình TTS. 
+4a. Module Detection không khả dụng, xảy ra lỗi hoặc vượt quá thời gian xử lý. 
+4a.1. Hệ thống (Server) phát hiện module Detection không khả dụng, xảy ra lỗi trong quá 
+trình xử lý hoặc không trả về kết quả sau 3 giây kể từ thời điểm bắt đầu xử lý, kết thúc xử 
+lý yêu cầu hiện tại, tạo nội dung phản hồi: “Hina tạm thời không thể nhận diện đồ vật. Bạn 
+vui lòng thử lại sau.” và chuyển đến quy trình TTS. 
+5a. Kết quả Detection không hợp lệ. 
+5a.1. Hệ thống (Server) phát hiện kết quả Detection sai cấu trúc, thiếu trường dữ liệu bắt 
+buộc hoặc không thể xác định được tính hợp lệ của danh sách đối tượng, kết thúc xử lý yêu 
+cầu hiện tại, tạo nội dung phản hồi: “Hina không thể xử lý kết quả nhận diện đồ vật. Bạn 
+vui lòng thử lại.” và chuyển đến quy trình TTS. 
+5b. Không phát hiện được đồ vật hoặc toàn bộ kết quả phát hiện không đạt độ tin cậy 
+yêu cầu. 
+5b.1. Hệ thống (Server) xác định danh sách đối tượng phát hiện được rỗng hoặc không có 
+đối tượng nào có độ tin cậy lớn hơn hoặc bằng 80%, kết thúc xử lý yêu cầu hiện tại, tạo nội 
+dung phản hồi: “Hina chưa nhận diện rõ được đồ vật trong khung hình. Bạn vui lòng điều 
+chỉnh hướng camera, giữ camera ổn định hoặc cải thiện ánh sáng và thử lại.” và chuyển 
+đến quy trình TTS. Hệ thống không khẳng định môi trường phía trước không có đồ vật 
+hoặc không có vật cản. 
+5c. Đối tượng mục tiêu nằm ngoài phạm vi nhận diện của module Detection. 
+5c.1. Hệ thống (Server) xác định đối tượng mục tiêu không thuộc phạm vi các loại đối 
+tượng mà module Detection hỗ trợ, không tự ý thay thế bằng đối tượng có tên gọi hoặc 
+hình dạng tương tự, kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi tương ứng, ví 
+dụ: “Hina hiện chưa hỗ trợ nhận diện loại đồ vật này.” và chuyển đến quy trình TTS. 
+5d. Không tìm thấy đối tượng mục tiêu trong danh sách đối tượng hợp lệ. 
+5d.1. Hệ thống (Server) xác định danh sách đối tượng hợp lệ không chứa đối tượng phù 
+hợp với tên gọi và các đặc điểm được cung cấp trong yêu cầu của người dùng, kết thúc xử 
+lý yêu cầu hiện tại, tạo nội dung phản hồi tương ứng với đối tượng mục tiêu, ví dụ: “Hina 
+chưa tìm thấy chìa khóa trong khung hình hiện tại. Bạn vui lòng thay đổi hướng camera và 
+thử lại.” và chuyển đến quy trình TTS. Hệ thống không khẳng định đối tượng không tồn tại 
+trong môi trường xung quanh. 
+5e. Phát hiện nhiều đối tượng cùng phù hợp với yêu cầu tìm kiếm. 
+5e.1. Hệ thống (Server) xác định có nhiều đối tượng phù hợp với tên gọi và các đặc điểm 
+được cung cấp trong yêu cầu nhưng không đủ thông tin để xác định duy nhất một đối 
+tượng, không tự ý lựa chọn đối tượng có độ tin cậy cao nhất, giữ lại toàn bộ các đối tượng 
+phù hợp, xác định số lượng và vị trí tương đối của từng đối tượng, tạo nội dung phản hồi, 
+ví dụ: “Hina phát hiện hai chai nước, một chai ở bên trái và một chai ở bên phải khung 
+hình.” và chuyển đến quy trình TTS. 
+5f. Không xác minh được thuộc tính hoặc đặc điểm của đối tượng mục tiêu. 
+5f.1. Hệ thống (Server) phát hiện được đối tượng phù hợp với tên gọi nhưng kết quả 
+Detection không cung cấp đủ thông tin để xác minh các thuộc tính được yêu cầu như màu 
+sắc, hình dạng hoặc đặc điểm phân biệt. Server không khẳng định đối tượng phát hiện 
+được chính là đối tượng người dùng yêu cầu, tạo nội dung phản hồi, ví dụ: “Hina phát hiện 
+hai chiếc ghế nhưng chưa xác định được chiếc ghế nào có màu đỏ.” và chuyển đến quy 
+trình TTS. 
+5g. Chỉ tìm thấy một phần các đối tượng mục tiêu được yêu cầu. 
+
+--- PAGE 11 ---
+Use case Tìm đồ vật 
+5g.1. Hệ thống (Server) xác định yêu cầu chứa nhiều đối tượng mục tiêu nhưng chỉ phát 
+hiện được một phần các đối tượng đó, tổng hợp thông tin về các đối tượng đã tìm thấy và 
+thông báo rõ các đối tượng chưa tìm thấy hoặc chưa thể xác minh, tạo nội dung phản hồi, 
+ví dụ: “Hina phát hiện một chai nước ở bên phải nhưng chưa tìm thấy chìa khóa trong 
+khung hình.” và chuyển đến quy trình TTS. 
+6a. Không xác định được vị trí tương đối của đối tượng. 
+6a.1. Hệ thống (Server) xác định đối tượng đã được nhận diện hợp lệ nhưng không đủ 
+thông tin để xác định vị trí tương đối đáng tin cậy, chỉ tổng hợp thông tin về tên và số 
+lượng đối tượng, đồng thời thông báo chưa xác định được vị trí, ví dụ: “Hina phát hiện một 
+chiếc ghế nhưng chưa xác định rõ vị trí của chiếc ghế.” và chuyển đến quy trình TTS. 
+Ngoại lệ chung: Mất kết nối giữa App và Server tại bất kỳ bước nào. Hệ thống thực hiện 
+theo quy trình duy trì và khôi phục kết nối đã đặc tả. 
+6. Kịch bản UC miêu tả cảnh  
+ 
+Use case Mô tả xung quanh 
+Actor  Người dùng (app) 
+Tiền điều kiện  Phiên hỗ trợ đang hoạt động. Hệ thống đang thu nhận dữ liệu âm thanh và hình ảnh từ thiết bị. 
+Hậu điều kiện Nội dung mô tả khung cảnh xung quanh hoặc đối tượng cụ thể trong khung cảnh được tạo theo đúng phạm vi yêu cầu của người dùng và chuyển đến quy trình TTS. 
+Kịch bản chính 
+1. Người dùng đưa ra yêu cầu mô tả tổng thể khung cảnh xung quanh hoặc mô tả tập trung 
+vào một đối tượng cụ thể trong khung cảnh bằng giọng nói. 
+2. Hệ thống (App) thu nhận dữ liệu âm thanh chứa yêu cầu của người dùng và gửi đến 
+Server thông qua kết nối WebSocket. 
+3. Hệ thống (Server) tiếp nhận dữ liệu âm thanh, thực hiện quy trình ASR và NLU, xác 
+định ý định DESCRIBE_SCENE, đối tượng mục tiêu (target_obj) và nội dung yêu cầu 
+tương ứng của người dùng. Sau khi kết quả NLU được kiểm tra hợp lệ, Server lấy khung 
+hình gần nhất có thời gian thu nhận không quá 1 giây tính đến thời điểm bắt đầu xử lý, xác 
+định phạm vi mô tả và xây dựng chỉ dẫn xử lý (prompt) tương ứng với hai trường hợp: 
+– Trường hợp mô tả tổng thể khung cảnh: Nếu target_obj = null và trạng thái đối tượng là 
+NO_TARGET, Server xây dựng chỉ dẫn yêu cầu mô hình mô tả toàn bộ khung cảnh trong 
+hình ảnh, tập trung vào loại không gian, các đối tượng nổi bật, vị trí tương đối, hoạt động 
+đang diễn ra và mối quan hệ giữa các đối tượng có thể quan sát được. 
+– Trường hợp mô tả tập trung vào đối tượng cụ thể: Nếu target_obj khác null và đã được 
+NLU kiểm tra hợp lệ, Server xây dựng chỉ dẫn yêu cầu mô hình xác định đối tượng mục 
+tiêu trong hình ảnh, tập trung mô tả các đặc điểm có thể quan sát được của đối tượng như 
+hình dạng, màu sắc, vị trí, trạng thái và mối quan hệ với các đối tượng xung quanh; hạn chế 
+mô tả các thông tin không liên quan đến đối tượng mục tiêu. 
+Server chuyển toàn bộ hình ảnh và chỉ dẫn xử lý tương ứng đến module Image Captioning. 
+4. Module Image Captioning sử dụng mô hình ngôn ngữ thị giác (Vision-Language Model 
+– VLM), tiếp nhận hình ảnh và chỉ dẫn xử lý, thực hiện phân tích nội dung hình ảnh, xác 
+định các thông tin thị giác phù hợp với phạm vi yêu cầu, tổng hợp các thông tin quan sát 
+được thành nội dung mô tả bằng tiếng Việt và trả về kết quả gồm trạng thái xử lý (status), 
+trạng thái xác định đối tượng mục tiêu (target_status), nội dung mô tả (description) và các 
+thông tin chưa thể xác định rõ (limitations). Tổng thời gian xử lý của module Image 
+Captioning không vượt quá 5 giây. 
+5. Hệ thống (Server) tiếp nhận kết quả Image Captioning, kiểm tra tính hợp lệ của cấu trúc 
+dữ liệu, trạng thái xử lý, trạng thái xác định đối tượng mục tiêu và nội dung mô tả; đối 
+chiếu phạm vi mô tả với yêu cầu ban đầu của người dùng, loại bỏ nội dung trùng lặp, thông 
+tin không liên quan và các khẳng định không có căn cứ rõ ràng được phát hiện trong quá 
+trình kiểm tra. Server chuẩn hóa nội dung phản hồi thành các câu ngắn gọn, dễ hiểu, ưu tiên 
+thông tin nổi bật và hữu ích đối với người khiếm thị, trình bày theo thứ tự từ tổng thể đến 
+
+--- PAGE 12 ---
+chi tiết hoặc tập trung vào đối tượng mục tiêu tùy theo yêu cầu. Nội dung phản hồi mặc 
+định gồm từ 2 đến 4 câu, không tự ý suy diễn thông tin nằm ngoài phạm vi hình ảnh hoặc 
+khẳng định khoảng cách, mức độ an toàn khi chưa có dữ liệu xác minh. Ví dụ, đối với yêu 
+cầu mô tả tổng thể: “Khung hình phía trước là một phòng làm việc. Ở chính giữa có một 
+chiếc bàn gỗ, bên trái là cửa sổ và bên phải có hai chiếc ghế.” Đối với yêu cầu mô tả tập 
+trung vào đối tượng: “Chiếc ghế nằm bên phải khung hình, có màu đen, phần tựa lưng bằng 
+lưới và chân ghế có bánh xe.” Sau đó, Server chuyển nội dung phản hồi đến quy trình TTS. 
+Ngoại lệ  
+3a. Không nhận dạng được yêu cầu, không xác định được ý định hoặc đối tượng mục 
+tiêu. 
+3a.1. Hệ thống thực hiện theo các ngoại lệ tương ứng trong quy trình ASR và NLU. Không 
+tự động chuyển yêu cầu mô tả đối tượng cụ thể thành yêu cầu mô tả toàn bộ khung cảnh 
+khi chưa xác định được đối tượng mục tiêu. 
+3b. Không có dữ liệu hình ảnh hợp lệ. 
+3b.1. Hệ thống (Server) phát hiện không có dữ liệu hình ảnh, hình ảnh không thể giải mã 
+hoặc khung hình gần nhất có thời gian thu nhận vượt quá 1 giây, chờ khung hình hợp lệ tiếp 
+theo trong tối đa 2 giây. Nếu nhận được khung hình hợp lệ, tiếp tục xử lý từ bước lấy hình 
+ảnh tại bước 3; nếu không, kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi: “Hina 
+chưa nhận được hình ảnh từ camera. Bạn vui lòng kiểm tra camera và thử lại.” và chuyển 
+đến quy trình TTS. 
+4a. Module Image Captioning không khả dụng, xảy ra lỗi hoặc vượt quá thời gian xử 
+lý. 
+4a.1. Hệ thống (Server) phát hiện module Image Captioning không khả dụng, xảy ra lỗi 
+trong quá trình phân tích hình ảnh hoặc không trả về kết quả sau 5 giây kể từ thời điểm bắt 
+đầu xử lý, kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi: “Hina tạm thời không thể 
+mô tả hình ảnh. Bạn vui lòng thử lại sau.” và chuyển đến quy trình TTS. 
+5a. Kết quả Image Captioning không hợp lệ. 
+5a.1. Hệ thống (Server) phát hiện kết quả Image Captioning sai cấu trúc, thiếu trường dữ 
+liệu bắt buộc, nội dung mô tả rỗng mặc dù trạng thái xử lý thành công hoặc các trường dữ 
+liệu có giá trị mâu thuẫn với nhau, kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi: 
+“Hina chưa thể tạo nội dung mô tả phù hợp. Bạn vui lòng thử lại.” và chuyển đến quy trình 
+TTS. 
+5b. Chất lượng hình ảnh không đủ để mô tả khung cảnh hoặc đối tượng mục tiêu. 
+5b.1. Hệ thống (Server) xác định kết quả phân tích cho biết hình ảnh quá tối, quá sáng, bị 
+mờ, bị che khuất hoặc không chứa đủ thông tin thị giác để tạo nội dung mô tả có ý nghĩa, 
+kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi tương ứng với nguyên nhân đã xác 
+định, ví dụ: “Hình ảnh hiện tại quá tối nên Hina chưa thể mô tả rõ khung cảnh. Bạn vui 
+lòng hướng camera về phía có ánh sáng và thử lại.” và chuyển đến quy trình TTS. 
+5c. Không xác định được đối tượng mục tiêu trong hình ảnh. 
+5c.1. Hệ thống (Server) xác định yêu cầu có đối tượng mục tiêu nhưng kết quả phân tích 
+hình ảnh cho biết không tìm thấy hoặc chưa thể nhận diện rõ đối tượng phù hợp, không tự ý 
+chuyển sang mô tả đối tượng khác hoặc mô tả toàn bộ khung cảnh, kết thúc xử lý yêu cầu 
+hiện tại, tạo nội dung phản hồi tương ứng, ví dụ: “Hina chưa xác định được chiếc ghế bạn 
+muốn mô tả trong khung hình. Bạn vui lòng điều chỉnh hướng camera và thử lại.” và 
+chuyển đến quy trình TTS. 
+5d. Phát hiện nhiều đối tượng phù hợp nhưng không xác định được đối tượng cần mô 
+tả. 
+5d.1. Hệ thống (Server) xác định kết quả phân tích cho biết có nhiều đối tượng cùng phù 
+hợp với tên gọi và các đặc điểm được cung cấp trong yêu cầu nhưng không đủ thông tin để 
+xác định đối tượng cụ thể mà người dùng muốn mô tả, không tự ý lựa chọn một đối tượng, 
+kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi, ví dụ: “Hina nhận thấy có nhiều 
+chiếc ghế trong khung hình. Bạn muốn mô tả chiếc ghế bên trái hay chiếc ghế bên phải?” 
+và chuyển đến quy trình TTS. Nếu không xác định được đặc điểm phân biệt giữa các đối 
+tượng, yêu cầu người dùng điều chỉnh hướng camera hoặc mô tả rõ hơn đối tượng cần quan 
+tâm. 
+5e. Chỉ xác định được một phần thông tin của khung cảnh hoặc đối tượng mục tiêu. 
+5e.1. Hệ thống (Server) xác định kết quả phân tích chỉ cung cấp được một phần thông tin 
+do đối tượng bị che khuất, nằm ngoài một phần khung hình hoặc có các đặc điểm không thể 
+
+--- PAGE 13 ---
+quan sát rõ, giữ lại nội dung mô tả phù hợp, bổ sung thông báo về những thông tin chưa thể 
+xác định, không tự ý suy diễn các đặc điểm còn thiếu, tạo nội dung phản hồi, ví dụ: “Hina 
+nhận thấy một chiếc ô tô màu trắng ở bên trái khung hình, tuy nhiên phần phía sau xe bị 
+che khuất nên chưa thể mô tả đầy đủ.” và chuyển đến quy trình TTS. 
+5f. Nội dung mô tả không phù hợp với phạm vi yêu cầu hoặc chứa thông tin không thể 
+xác minh. 
+5f.1. Hệ thống (Server) phát hiện nội dung mô tả không tập trung vào đối tượng được yêu 
+cầu, chứa thông tin mâu thuẫn với dữ liệu kiểm tra hiện có hoặc đưa ra các khẳng định vượt 
+quá khả năng quan sát từ hình ảnh, loại bỏ các thông tin không phù hợp và giữ lại phần nội 
+dung có thể sử dụng. Nếu nội dung còn lại vẫn đáp ứng được yêu cầu, Server tổng hợp kết 
+quả và chuyển đến quy trình TTS; nếu không, kết thúc xử lý yêu cầu hiện tại, tạo nội dung 
+phản hồi: “Hina chưa thể mô tả chính xác nội dung bạn yêu cầu. Bạn vui lòng điều chỉnh 
+camera và thử lại.” và chuyển đến quy trình TTS. 
+Ngoại lệ chung: Mất kết nối giữa App và Server tại bất kỳ bước nào. Hệ thống thực 
+hiện theo quy trình duy trì và khôi phục kết nối đã đặc tả. 
+ 
+7. UC Hỏi đáp chi tiết ảnh/vật 
+Use case Hỏi đáp chi tiết ảnh/vật  
+Actor  Người dùng (app) 
+Tiền điều kiện  Phiên hỗ trợ đang hoạt động. Hệ thống đang thu nhận dữ liệu âm thanh và hình ảnh từ thiết bị. 
+Hậu điều kiện Câu trả lời được tạo dựa trên nội dung hình ảnh và câu hỏi của người dùng, đáp ứng đúng phạm vi thông tin được yêu cầu và chuyển đến quy trình TTS. 
+Kịch bản chính 
+1. Người dùng đưa ra câu hỏi bằng giọng nói về khung cảnh xung quanh hoặc thông tin, 
+đặc điểm, trạng thái của một đối tượng cụ thể trong khung cảnh. 
+2. Hệ thống (App) thu nhận dữ liệu âm thanh chứa câu hỏi của người dùng và gửi đến 
+Server thông qua kết nối WebSocket. 
+3. Hệ thống (Server) tiếp nhận dữ liệu âm thanh, thực hiện quy trình ASR và NLU, xác 
+định ý định SCENE_QA hoặc DETAIL_QA, đối tượng mục tiêu (target_obj) và nội dung 
+câu hỏi của người dùng. Sau khi kết quả NLU được kiểm tra hợp lệ, Server lấy khung hình 
+gần nhất có thời gian thu nhận không quá 1 giây tính đến thời điểm bắt đầu xử lý, xác định 
+phạm vi thông tin cần phân tích và xây dựng chỉ dẫn xử lý (prompt) tương ứng với các 
+trường hợp: 
+– Trường hợp hỏi đáp về khung cảnh (SCENE_QA): Server xây dựng chỉ dẫn yêu cầu mô 
+hình phân tích thông tin về không gian, bố cục, hoạt động, trạng thái và mối quan hệ giữa 
+các đối tượng trong hình ảnh để trả lời câu hỏi. Nếu target_obj = null và trạng thái đối 
+tượng là NO_TARGET, mô hình phân tích toàn bộ khung cảnh; nếu target_obj khác null và 
+đã được NLU kiểm tra hợp lệ, mô hình tập trung phân tích khung cảnh và các mối quan hệ 
+có liên quan đến đối tượng mục tiêu. 
+– Trường hợp hỏi đáp về thông tin chi tiết (DETAIL_QA): Server xây dựng chỉ dẫn yêu 
+cầu mô hình tập trung phân tích thông tin cụ thể được đề cập trong câu hỏi như màu sắc, 
+hình dạng, đặc điểm, trạng thái hoặc nội dung thông tin xuất hiện trong hình ảnh. Nếu 
+target_obj = null và trạng thái đối tượng là NO_TARGET, mô hình tìm kiếm thông tin cần 
+thiết trên toàn bộ hình ảnh; nếu target_obj khác null và đã được NLU kiểm tra hợp lệ, mô 
+hình xác định đối tượng mục tiêu và tập trung phân tích các thông tin liên quan trực tiếp 
+đến đối tượng đó. 
+Server chuyển hình ảnh, nội dung câu hỏi gốc, thông tin đối tượng mục tiêu và chỉ dẫn xử 
+lý tương ứng đến module VQA. 
+4. Module VQA sử dụng mô hình ngôn ngữ thị giác (Vision-Language Model – VLM), 
+tiếp nhận hình ảnh, câu hỏi và chỉ dẫn xử lý; phân tích nội dung hình ảnh, xác định các 
+thông tin thị giác có liên quan đến câu hỏi, xác định đối tượng mục tiêu nếu có, đối chiếu 
+các thông tin quan sát được với nội dung câu hỏi và tạo câu trả lời bằng tiếng Việt. Module 
+chỉ sử dụng các thông tin có căn cứ từ hình ảnh và kiến thức cần thiết để giải thích thông 
+tin quan sát được, không tự ý bổ sung các đặc điểm, trạng thái hoặc sự kiện không thể xác 
+định từ hình ảnh. Module trả về kết quả gồm trạng thái xử lý (status), trạng thái xác định 
+
+--- PAGE 14 ---
+đối tượng mục tiêu (target_status), trạng thái khả năng trả lời câu hỏi (answer_status), nội 
+dung câu trả lời (answer) và các thông tin chưa thể xác định (limitations). Tổng thời gian 
+xử lý của module VQA không vượt quá 5 giây. 
+5. Hệ thống (Server) tiếp nhận kết quả VQA, kiểm tra tính hợp lệ của cấu trúc dữ liệu, 
+trạng thái xử lý, trạng thái xác định đối tượng mục tiêu, khả năng trả lời câu hỏi và nội 
+dung câu trả lời; đối chiếu nội dung phản hồi với câu hỏi ban đầu, kiểm tra mức độ phù 
+hợp về đối tượng, phạm vi và thông tin được yêu cầu, loại bỏ nội dung trùng lặp, thông tin 
+không liên quan và các thông tin mâu thuẫn với dữ liệu kiểm tra hiện có. Server chuẩn hóa 
+nội dung phản hồi thành câu trả lời ngắn gọn, rõ ràng, dễ hiểu, ưu tiên trả lời trực tiếp vào 
+nội dung người dùng hỏi trước khi cung cấp thông tin giải thích bổ sung. Nếu câu hỏi có 
+nhiều nội dung, Server tổng hợp câu trả lời theo từng nội dung tương ứng. Ví dụ, đối với 
+SCENE_QA, người dùng hỏi “Mọi người trong phòng đang làm gì?”, hệ thống trả lời “Có 
+ba người đang ngồi quanh bàn, hai người đang nhìn vào máy tính và một người đang viết 
+trên giấy.”; đối với DETAIL_QA, người dùng hỏi “Chiếc áo trên ghế có màu gì?”, hệ 
+thống trả lời “Chiếc áo trên ghế có màu xanh dương.” Sau đó, Server chuyển nội dung 
+phản hồi đến quy trình TTS. 
+Ngoại lệ  
+3a. Không nhận dạng được câu hỏi, không xác định được ý định hoặc đối tượng mục 
+tiêu. 
+3a.1. Hệ thống thực hiện theo các ngoại lệ tương ứng trong quy trình ASR và NLU. Không 
+tự động chuyển câu hỏi về đối tượng cụ thể thành câu hỏi về toàn bộ hình ảnh khi chưa xác 
+định được đối tượng mục tiêu. 
+3b. Không có dữ liệu hình ảnh hợp lệ. 
+3b.1. Hệ thống (Server) phát hiện không có dữ liệu hình ảnh, hình ảnh không thể giải mã 
+hoặc khung hình gần nhất có thời gian thu nhận vượt quá 1 giây, chờ khung hình hợp lệ 
+tiếp theo trong tối đa 2 giây. Nếu nhận được khung hình hợp lệ, tiếp tục xử lý từ bước lấy 
+hình ảnh tại bước 3; nếu không, kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi: 
+“Hina chưa nhận được hình ảnh từ camera. Bạn vui lòng kiểm tra camera và thử lại.” và 
+chuyển đến quy trình TTS. 
+4a. Module VQA không khả dụng, xảy ra lỗi hoặc vượt quá thời gian xử lý. 
+4a.1. Hệ thống (Server) phát hiện module VQA không khả dụng, xảy ra lỗi trong quá trình 
+phân tích hình ảnh, xử lý câu hỏi hoặc không trả về kết quả sau 5 giây kể từ thời điểm bắt 
+đầu xử lý, kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi: “Hina tạm thời không thể 
+phân tích hình ảnh để trả lời câu hỏi. Bạn vui lòng thử lại sau.” và chuyển đến quy trình 
+TTS. 
+5a. Kết quả VQA không hợp lệ. 
+5a.1. Hệ thống (Server) phát hiện kết quả VQA sai cấu trúc, thiếu trường dữ liệu bắt buộc, 
+nội dung câu trả lời rỗng mặc dù trạng thái xử lý thành công hoặc các trường dữ liệu có giá 
+trị mâu thuẫn với nhau, kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi: “Hina chưa 
+thể tạo câu trả lời phù hợp với yêu cầu của bạn. Bạn vui lòng thử lại.” và chuyển đến quy 
+trình TTS. 
+5b. Chất lượng hình ảnh không đủ để trả lời câu hỏi. 
+5b.1. Hệ thống (Server) xác định kết quả phân tích cho biết hình ảnh quá tối, quá sáng, bị 
+mờ, bị che khuất hoặc không thể quan sát rõ thông tin cần thiết để trả lời câu hỏi, kết thúc 
+xử lý yêu cầu hiện tại, tạo nội dung phản hồi tương ứng với nguyên nhân đã xác định, ví 
+dụ: “Hình ảnh hiện tại bị mờ nên Hina chưa xác định được màu sắc của đồ vật. Bạn vui 
+lòng giữ camera ổn định và thử lại.” và chuyển đến quy trình TTS. 
+5c. Không xác định được đối tượng mục tiêu trong hình ảnh. 
+5c.1. Hệ thống (Server) xác định câu hỏi có đối tượng mục tiêu nhưng kết quả phân tích 
+hình ảnh cho biết không tìm thấy hoặc chưa thể nhận diện rõ đối tượng phù hợp, không sử 
+dụng thông tin của đối tượng khác để trả lời thay thế, kết thúc xử lý yêu cầu hiện tại, tạo 
+nội dung phản hồi tương ứng, ví dụ: “Hina chưa xác định được chiếc áo bạn đang hỏi trong 
+khung hình. Bạn vui lòng hướng camera về phía chiếc áo và thử lại.” và chuyển đến quy 
+trình TTS. 
+5d. Phát hiện nhiều đối tượng phù hợp nhưng không xác định được đối tượng người 
+dùng muốn hỏi. 
+5d.1. Hệ thống (Server) xác định có nhiều đối tượng phù hợp với tên gọi và các đặc điểm 
+được cung cấp trong câu hỏi nhưng không đủ thông tin để xác định đối tượng cụ thể. Nếu 
+
+--- PAGE 15 ---
+câu hỏi áp dụng cho toàn bộ các đối tượng phù hợp, Server tổng hợp câu trả lời tương ứng 
+với từng đối tượng và tiếp tục bước 5. Nếu câu hỏi chỉ hướng đến một đối tượng cụ thể, 
+Server không tự ý lựa chọn đối tượng, lưu nội dung câu hỏi đang chờ làm rõ, tạo nội dung 
+phản hồi yêu cầu người dùng xác định đối tượng, ví dụ: “Hina nhận thấy có hai chiếc áo. 
+Bạn muốn hỏi chiếc áo bên trái hay chiếc áo bên phải?” và chuyển đến quy trình TTS. Việc 
+tiếp nhận và xử lý câu trả lời làm rõ của người dùng thực hiện theo quy trình xác nhận đối 
+tượng trong NLU. 
+5e. Hình ảnh không chứa đủ thông tin cần thiết để trả lời câu hỏi. 
+5e.1. Hệ thống (Server) xác định hình ảnh hợp lệ và đối tượng mục tiêu đã được nhận diện 
+nếu có, tuy nhiên thông tin được hỏi không xuất hiện trong hình ảnh, nằm ngoài phạm vi 
+quan sát hoặc không thể xác định chỉ dựa trên dữ liệu hình ảnh hiện tại. Server không tự ý 
+suy diễn hoặc sử dụng kiến thức chung để thay thế thông tin thực tế chưa được xác minh, 
+kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi nêu rõ giới hạn thông tin và hướng 
+dẫn người dùng bổ sung dữ liệu nếu có thể, ví dụ: “Hina nhìn thấy hộp sữa nhưng chưa 
+quan sát được thông tin hạn sử dụng. Bạn vui lòng hướng camera về phía có in hạn sử 
+dụng trên hộp.” và chuyển đến quy trình TTS. 
+5f. Chỉ trả lời được một phần nội dung câu hỏi. 
+5f.1. Hệ thống (Server) xác định câu hỏi chứa nhiều nội dung nhưng kết quả phân tích chỉ 
+cung cấp đủ thông tin để trả lời một phần, giữ lại các câu trả lời phù hợp, thông báo rõ 
+những nội dung chưa thể xác định, không tự ý bổ sung thông tin còn thiếu, tạo nội dung 
+phản hồi, ví dụ: “Chiếc túi có màu đen và có hai quai xách. Tuy nhiên, Hina chưa xác định 
+được chất liệu của chiếc túi từ hình ảnh hiện tại.” và chuyển đến quy trình TTS. 
+5g. Nội dung câu trả lời không phù hợp với câu hỏi hoặc chứa thông tin không thể 
+xác minh. 
+5g.1. Hệ thống (Server) phát hiện câu trả lời không đúng đối tượng mục tiêu, không đáp 
+ứng nội dung câu hỏi, chứa thông tin mâu thuẫn với dữ liệu kiểm tra hiện có hoặc đưa ra 
+các khẳng định vượt quá khả năng quan sát từ hình ảnh, loại bỏ các thông tin không phù 
+hợp. Nếu nội dung còn lại vẫn đáp ứng được câu hỏi, Server tổng hợp kết quả và chuyển 
+đến quy trình TTS; nếu không, kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi: 
+“Hina chưa thể xác định chính xác thông tin bạn đang hỏi. Bạn vui lòng điều chỉnh camera 
+hoặc đặt lại câu hỏi rõ hơn.” và chuyển đến quy trình TTS. 
+5h. Câu hỏi yêu cầu xác định thông tin có ảnh hưởng trực tiếp đến sự an toàn của 
+người dùng nhưng dữ liệu hiện tại không đủ để xác minh. 
+5h.1. Hệ thống (Server) xác định câu hỏi liên quan đến khả năng di chuyển an toàn, tình 
+trạng giao thông, khoảng cách chính xác, mức độ nguy hiểm hoặc các thông tin có thể ảnh 
+hưởng trực tiếp đến sức khỏe và sự an toàn của người dùng. Nếu không có đủ dữ liệu đáng 
+tin cậy từ các module chuyên biệt để xác minh, Server không đưa ra kết luận khẳng định 
+hoặc hướng dẫn hành động dựa trên suy đoán của mô hình VQA, tạo nội dung phản hồi 
+nêu rõ giới hạn của hệ thống, ví dụ: “Hina chưa đủ thông tin để xác định bạn có thể sang 
+đường an toàn hay không. Bạn không nên chỉ dựa vào thông tin từ Hina để quyết định sang 
+đường.” và chuyển đến quy trình TTS. 
+Ngoại lệ chung: Mất kết nối giữa App và Server tại bất kỳ bước nào. Hệ thống thực 
+hiện theo quy trình duy trì và khôi phục kết nối đã đặc tả. 
+ 
+8. UC Hỏi đáp ngoài lề  
+Use case Hỏi đáp ngoài lề  
+Actor  Người dùng (app) 
+Tiền điều kiện  Phiên hỗ trợ đang hoạt động. Hệ thống đang thu nhận dữ liệu âm thanh từ thiết bị. 
+Hậu điều kiện 
+Câu trả lời phù hợp với nội dung câu hỏi của người dùng, không phụ thuộc vào dữ liệu 
+hình ảnh, đáp ứng các quy định về phạm vi nội dung được hỗ trợ và chuyển đến quy trình 
+TTS. 
+
+--- PAGE 16 ---
+Kịch bản chính 
+1. Người dùng đưa ra câu hỏi kiến thức chung hoặc yêu cầu giải thích thông tin không phụ 
+thuộc vào dữ liệu hình ảnh bằng giọng nói. 
+2. Hệ thống (App) thu nhận dữ liệu âm thanh chứa câu hỏi của người dùng và gửi đến 
+Server thông qua kết nối WebSocket. 
+3. Hệ thống (Server) tiếp nhận dữ liệu âm thanh, thực hiện quy trình ASR và NLU, xác 
+định ý định GENERAL_QA, phạm vi xử lý scope = NONE và nội dung câu hỏi tương ứng 
+của người dùng. Sau khi kết quả NLU được kiểm tra hợp lệ, Server xây dựng chỉ dẫn xử lý 
+(prompt), yêu cầu mô hình trả lời bằng tiếng Việt, ngắn gọn, rõ ràng, đúng trọng tâm, phù 
+hợp với người khiếm thị; không tự ý cung cấp thông tin thiếu căn cứ và từ chối các yêu 
+cầu không phù hợp với chính sách nội dung được hỗ trợ. Server chuyển nội dung câu hỏi 
+và chỉ dẫn xử lý đến module General Question Answering mà không sử dụng dữ liệu hình 
+ảnh. 
+4. Module General Question Answering sử dụng mô hình ngôn ngữ lớn (Large Language 
+Model – LLM), tiếp nhận câu hỏi và chỉ dẫn xử lý, phân tích nội dung câu hỏi, xác định 
+khả năng đáp ứng yêu cầu, thực hiện kiểm soát nội dung theo chính sách của mô hình và 
+chỉ dẫn được cung cấp, tạo nội dung phản hồi tương ứng. Đối với câu hỏi hợp lệ, mô hình 
+tổng hợp kiến thức và tạo câu trả lời; đối với câu hỏi thiếu thông tin, không thể trả lời hoặc 
+không phù hợp với phạm vi hỗ trợ, mô hình tạo nội dung phản hồi giải thích giới hạn, yêu 
+cầu bổ sung thông tin hoặc từ chối trả lời tương ứng. Module trả về trạng thái xử lý 
+(status) và nội dung phản hồi (response_text) trong tối đa 5 giây. 
+5. Hệ thống (Server) tiếp nhận kết quả từ module General Question Answering, kiểm tra 
+trạng thái xử lý, tính hợp lệ của cấu trúc dữ liệu và nội dung phản hồi không rỗng, chuẩn 
+hóa định dạng văn bản phù hợp với đầu vào của module TTS và chuyển nội dung phản hồi 
+đến quy trình TTS. 
+Ngoại lệ  
+3a. Không nhận dạng được câu hỏi hoặc không xác định được ý định. 
+3a.1. Hệ thống thực hiện theo các ngoại lệ tương ứng trong quy trình ASR và NLU. 
+4a. Module General Question Answering không khả dụng, xảy ra lỗi hoặc vượt quá 
+thời gian xử lý. 
+4a.1. Hệ thống (Server) phát hiện module General Question Answering không khả dụng, 
+xảy ra lỗi trong quá trình xử lý câu hỏi hoặc không trả về kết quả sau 5 giây kể từ thời 
+điểm bắt đầu xử lý, kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi: “Hina tạm thời 
+không thể trả lời câu hỏi của bạn. Bạn vui lòng thử lại sau.” và chuyển đến quy trình TTS. 
+5a. Kết quả General Question Answering không hợp lệ. 
+5a.1. Hệ thống (Server) phát hiện kết quả trả về sai cấu trúc, thiếu trường dữ liệu bắt buộc 
+hoặc nội dung phản hồi rỗng, kết thúc xử lý yêu cầu hiện tại, tạo nội dung phản hồi: “Hina 
+chưa thể tạo câu trả lời phù hợp. Bạn vui lòng thử lại.” và chuyển đến quy trình TTS. 
+5b. Yêu cầu bị nhà cung cấp mô hình chặn và không trả về nội dung phản hồi. 
+5b.1. Hệ thống (Server) tiếp nhận trạng thái yêu cầu bị chặn do chính sách nội dung của 
+mô hình nhưng không nhận được nội dung phản hồi dạng văn bản, kết thúc xử lý yêu cầu 
+hiện tại, tạo nội dung phản hồi: “Hina không thể hỗ trợ nội dung câu hỏi này. Bạn vui lòng 
+đưa ra câu hỏi khác.” và chuyển đến quy trình TTS. 
+Ngoại lệ chung: Mất kết nối giữa App và Server tại bất kỳ bước nào. Hệ thống thực 
+hiện theo quy trình duy trì và khôi phục kết nối đã đặc tả. 
+ 
+9) UC safety  
+Use case Cảnh báo nguy hiểm  
+Actor  Người dùng (app) 
+Tiền điều kiện  
+Phiên hỗ trợ đang hoạt động. Chức năng cảnh báo nguy hiểm được bật. Hệ thống đang thu 
+nhận và truyền dữ liệu hình ảnh từ camera đến Server. Module Safety đã được khởi tạo và 
+sẵn sàng xử lý. 
+Hậu điều kiện 
+Các nguy cơ có thể phát hiện được trong phạm vi quan sát của camera được nhận diện, 
+đánh giá mức độ nguy hiểm và theo dõi liên tục. Khi phát hiện nguy cơ cần cảnh báo, hệ 
+thống tạo và phát nội dung cảnh báo tương ứng đến người dùng. Chức năng tiếp tục hoạt 
+động cho đến khi người dùng tắt cảnh báo hoặc kết thúc phiên hỗ trợ. 
+
+--- PAGE 17 ---
+Kịch bản chính 
+1. Hệ thống (App) liên tục thu nhận dữ liệu hình ảnh từ camera và gửi đến Server thông 
+qua kết nối WebSocket trong suốt phiên hỗ trợ theo quy trình thu nhận và truyền dữ liệu đã 
+đặc tả. 
+2. Hệ thống (Server) tiếp nhận dữ liệu hình ảnh, kiểm tra tính hợp lệ và thời gian thu nhận 
+của khung hình, cập nhật khung hình mới nhất của phiên hỗ trợ. Khi chức năng cảnh báo 
+nguy hiểm đang được bật, Server chủ động chuyển các khung hình hợp lệ đến module 
+Safety với tần suất xử lý mục tiêu tối thiểu 5 khung hình/giây, độc lập với quá trình tiếp 
+nhận và xử lý yêu cầu bằng giọng nói của người dùng. Server ưu tiên xử lý khung hình mới 
+nhất, loại bỏ các khung hình đã quá 500 mili giây hoặc các khung hình đang chờ xử lý 
+không còn phù hợp với trạng thái môi trường hiện tại, không tích lũy hàng đợi hình ảnh 
+gây chậm cảnh báo. 
+3. Module Safety tiếp nhận khung hình hiện tại và thông tin theo dõi từ các khung hình 
+trước đó, thực hiện phát hiện các đối tượng và dấu hiệu nguy hiểm trong phạm vi quan sát 
+của camera như phương tiện giao thông, người, vật cản trên đường di chuyển, cầu thang, 
+hố hoặc các nguy cơ khác thuộc phạm vi nhận diện được hỗ trợ. Module xác định tên đối 
+tượng hoặc loại nguy cơ, độ tin cậy phát hiện, tọa độ vùng bao quanh, vị trí tương đối trong 
+khung hình; thực hiện theo dõi đối tượng qua các khung hình liên tiếp (Object Tracking), 
+gán mã định danh theo dõi (track_id), xác định sự thay đổi về vị trí, kích thước vùng bao 
+quanh và xu hướng chuyển động tương đối. Nếu có dữ liệu độ sâu hoặc khoảng cách đáng 
+tin cậy, module kết hợp dữ liệu này để xác định khoảng cách, xu hướng tiếp cận và thời 
+gian dự kiến xảy ra va chạm khi đủ điều kiện tính toán. Module trả về danh sách các đối 
+tượng và nguy cơ phát hiện được cùng các thông tin liên quan. 
+4. Hệ thống (Server) tiếp nhận kết quả từ module Safety, kiểm tra tính hợp lệ, loại bỏ các 
+kết quả phát hiện không đạt ngưỡng tin cậy đã cấu hình, đối chiếu thông tin hiện tại với 
+trạng thái theo dõi trước đó của từng nguy cơ và đánh giá mức độ rủi ro dựa trên loại nguy 
+cơ, vị trí tương đối, khả năng nằm trên hướng di chuyển, xu hướng tiếp cận, khoảng cách 
+và thời gian dự kiến xảy ra va chạm nếu có dữ liệu đáng tin cậy. Server phân loại nguy cơ 
+theo bốn mức: NONE – chưa phát hiện nguy cơ cần cảnh báo; LOW – nguy cơ tiềm ẩn cần 
+tiếp tục theo dõi; MEDIUM – nguy cơ cần thông báo để người dùng chú ý; HIGH – nguy 
+cơ có khả năng gây mất an toàn trực tiếp, cần cảnh báo ngay. Đối với nguy cơ mức 
+MEDIUM, Server xác nhận tính ổn định của kết quả qua tối thiểu hai khung hình xử lý liên 
+tiếp trước khi tạo cảnh báo. Đối với nguy cơ mức HIGH có đủ căn cứ phát hiện, Server tạo 
+cảnh báo ngay mà không chờ xác nhận qua nhiều khung hình. Nếu không có nguy cơ đạt 
+mức cần cảnh báo, Server tiếp tục xử lý các khung hình tiếp theo từ bước 2. 
+5. Hệ thống (Server) xác định các nguy cơ cần cảnh báo, sắp xếp theo mức độ nguy hiểm 
+và mức độ khẩn cấp, ưu tiên nguy cơ mức HIGH trước nguy cơ mức MEDIUM. Server đối 
+chiếu mã định danh nguy cơ, mức độ nguy hiểm, vị trí và trạng thái cảnh báo trước đó để 
+xác định đây là nguy cơ mới xuất hiện, nguy cơ đang tồn tại, nguy cơ tăng mức độ hoặc 
+nguy cơ thay đổi vị trí đáng kể. Đối với nguy cơ mới hoặc nguy cơ tăng mức độ nguy 
+hiểm, Server tạo cảnh báo ngay. Đối với nguy cơ đã được cảnh báo và chưa có thay đổi 
+đáng kể, Server tiếp tục theo dõi và chỉ tạo cảnh báo nhắc lại sau khoảng thời gian đã cấu 
+hình. Nếu có nhiều nguy cơ xuất hiện đồng thời, Server ưu tiên cảnh báo nguy cơ có mức 
+độ khẩn cấp cao nhất, có thể tổng hợp các nguy cơ khác vào cùng nội dung cảnh báo nếu 
+không làm chậm hoặc gây khó hiểu cho người dùng. 
+6. Hệ thống (Server) tạo nội dung cảnh báo bằng tiếng Việt dựa trên loại nguy cơ, vị trí 
+tương đối và mức độ nguy hiểm đã xác định. Nội dung cảnh báo phải ngắn gọn, dễ hiểu, ưu 
+tiên thông tin cần thiết để người dùng nhận biết nguy cơ; không cung cấp khoảng cách 
+chính xác, hướng né tránh hoặc khẳng định khả năng di chuyển an toàn khi chưa có dữ liệu 
+đáng tin cậy. Ví dụ, đối với nguy cơ mức MEDIUM: “Chú ý, có vật cản phía trước.”; đối 
+với nguy cơ mức HIGH: “Cảnh báo, có phương tiện đang tiến gần. Hãy dừng lại nếu có thể 
+thực hiện an toàn.” Server tạo thông điệp cảnh báo gồm mã cảnh báo (alert_id), mã nguy 
+cơ (track_id), loại nguy cơ (hazard_type), mức độ nguy hiểm (risk_level), vị trí tương đối 
+(position), nội dung cảnh báo (alert_text), thời điểm phát hiện (timestamp) và thời hạn hiệu 
+lực (expires_at), gửi ngay đến App thông qua WebSocket mà không chờ quá trình tổng hợp 
+giọng nói phía Server hoàn tất. 
+7. Hệ thống (App) tiếp nhận thông điệp cảnh báo, kiểm tra tính hợp lệ, thời hạn hiệu lực, 
+trạng thái chức năng cảnh báo và mức độ ưu tiên. Đối với cảnh báo mức HIGH, App ưu 
+
+--- PAGE 18 ---
+tiên phát cảnh báo ngay, tạm dừng hoặc ngắt nội dung phản hồi thông thường đang phát, sử 
+dụng âm thanh cảnh báo được chuẩn bị sẵn kết hợp với rung thiết bị và thực hiện tổng hợp 
+nội dung cảnh báo bằng TTS cục bộ. Đối với cảnh báo mức MEDIUM, App phát cảnh báo 
+tại thời điểm phù hợp gần nhất, không làm gián đoạn cảnh báo có mức độ ưu tiên cao hơn. 
+Sau khi bắt đầu phát cảnh báo, App gửi thông báo xác nhận trạng thái phát cảnh báo kèm 
+alert_id đến Server. 
+8. Hệ thống (Server) tiếp tục theo dõi trạng thái của từng nguy cơ qua các khung hình tiếp 
+theo. Nếu nguy cơ vẫn tồn tại ở mức HIGH, Server tạo cảnh báo nhắc lại sau tối thiểu 2 
+giây kể từ lần cảnh báo gần nhất; nếu nguy cơ vẫn tồn tại ở mức MEDIUM, Server tạo 
+cảnh báo nhắc lại sau tối thiểu 5 giây. Nếu nguy cơ tăng mức độ nguy hiểm hoặc có thay 
+đổi đáng kể làm phát sinh rủi ro mới, Server tạo cảnh báo ngay mà không phụ thuộc vào 
+thời gian chờ nhắc lại. Nếu nguy cơ không còn được phát hiện trong ít nhất 1 giây với các 
+khung hình hợp lệ liên tiếp, Server cập nhật trạng thái nguy cơ thành không còn được quan 
+sát, dừng tạo cảnh báo nhắc lại và gửi thông báo hủy các cảnh báo đang chờ phát tương 
+ứng đến App. Server không khẳng định môi trường đã an toàn chỉ dựa trên việc không còn 
+phát hiện nguy cơ. Hệ thống tiếp tục lặp lại quá trình xử lý từ bước 2 trong suốt thời gian 
+chức năng cảnh báo nguy hiểm được bật. 
+
+--- PAGE 19 ---
+Ngoại lệ  
+2a. Không có dữ liệu hình ảnh hợp lệ hoặc dữ liệu hình ảnh không được cập nhật liên 
+tục. 
+2a.1. Hệ thống (Server) phát hiện không nhận được khung hình mới, dữ liệu hình ảnh 
+không thể giải mã hoặc toàn bộ khung hình hiện có đã quá thời hạn xử lý, tạm dừng việc 
+đánh giá nguy cơ dựa trên dữ liệu hình ảnh cũ, tiếp tục chờ khung hình hợp lệ. Nếu tình 
+trạng kéo dài quá 1 giây, Server cập nhật trạng thái chức năng cảnh báo thành tạm thời 
+không khả dụng, gửi thông báo SAFETY_IMAGE_UNAVAILABLE đến App. 
+2a.2. Hệ thống (App) tiếp nhận thông báo, phát nội dung: “Hina tạm thời không nhận được 
+hình ảnh để cảnh báo nguy hiểm. Bạn hãy thận trọng khi di chuyển.” App chỉ phát thông 
+báo một lần trong mỗi khoảng thời gian gián đoạn liên tục, không phát lặp theo từng khung 
+hình bị lỗi. 
+2b. Tốc độ xử lý hình ảnh không đáp ứng yêu cầu thời gian thực. 
+2b.1. Hệ thống (Server) phát hiện tốc độ xử lý không đáp ứng tần suất mục tiêu hoặc thời 
+gian xử lý vượt quá giới hạn cho phép, loại bỏ các khung hình đang chờ đã quá thời hạn, 
+ưu tiên tài nguyên xử lý cho module Safety và điều chỉnh tần suất xử lý của các chức năng 
+không khẩn cấp nếu cần thiết. Nếu tình trạng không được cải thiện trong 2 giây, Server cập 
+nhật trạng thái cảnh báo thành suy giảm khả năng hoạt động, gửi thông báo 
+SAFETY_DEGRADED đến App. 
+2b.2. Hệ thống (App) phát thông báo: “Khả năng cảnh báo nguy hiểm của Hina đang bị 
+hạn chế. Bạn hãy thận trọng khi di chuyển.” 
+3a. Module Safety không khả dụng, xảy ra lỗi hoặc vượt quá thời gian xử lý. 
+3a.1. Hệ thống (Server) phát hiện module Safety không khả dụng, xảy ra lỗi hoặc không trả 
+về kết quả trong vòng 300 mili giây kể từ thời điểm bắt đầu xử lý khung hình, hủy kết quả 
+xử lý đã quá thời hạn và tiếp tục xử lý khung hình mới nhất. Nếu xảy ra lỗi liên tiếp trong 
+thời gian 1 giây hoặc xác định module không khả dụng, Server cập nhật trạng thái chức 
+năng cảnh báo thành tạm thời không khả dụng, gửi thông báo SAFETY_UNAVAILABLE 
+đến App và thực hiện cơ chế khôi phục module theo cấu hình. 
+3a.2. Hệ thống (App) phát thông báo: “Chức năng cảnh báo nguy hiểm của Hina đang tạm 
+thời gián đoạn. Bạn không nên phụ thuộc vào cảnh báo của Hina khi di chuyển.” 
+3b. Chất lượng hình ảnh không đáp ứng yêu cầu phát hiện nguy hiểm. 
+3b.1. Hệ thống (Server) xác định hình ảnh quá tối, quá sáng, bị mờ, camera bị che khuất 
+hoặc góc thu nhận hình ảnh không phù hợp làm hạn chế khả năng phát hiện nguy cơ, tiếp 
+tục xử lý các thông tin còn có thể sử dụng nhưng không khẳng định không có nguy hiểm. 
+Nếu tình trạng kéo dài quá 1 giây, Server gửi thông báo 
+SAFETY_LOW_IMAGE_QUALITY kèm nguyên nhân xác định được đến App. 
+3b.2. Hệ thống (App) phát thông báo tương ứng, ví dụ: “Camera đang bị che khuất. Bạn 
+vui lòng điều chỉnh camera để Hina có thể tiếp tục cảnh báo nguy hiểm.” 
+3c. Không thể xác định khoảng cách, xu hướng chuyển động hoặc duy trì theo dõi đối 
+tượng. 
+3c.1. Hệ thống (Server) xác định dữ liệu khoảng cách, chuyển động hoặc thông tin theo dõi 
+đối tượng không khả dụng hoặc không đủ độ tin cậy, đánh dấu các thông tin tương ứng là 
+chưa xác định, tiếp tục đánh giá nguy cơ dựa trên các thông tin hợp lệ còn lại. Nếu vẫn có 
+đủ căn cứ xác định nguy cơ cần cảnh báo, Server tạo nội dung cảnh báo không chứa thông 
+tin khoảng cách hoặc chuyển động chưa được xác minh và tiếp tục bước 5. Nếu không đủ 
+căn cứ đánh giá nguy cơ, Server tiếp tục theo dõi qua các khung hình tiếp theo và cập nhật 
+trạng thái suy giảm khả năng cảnh báo khi cần thiết. 
+4a. Kết quả phát hiện nguy cơ không hợp lệ hoặc không đạt độ tin cậy yêu cầu. 
+4a.1. Hệ thống (Server) phát hiện kết quả sai cấu trúc, thiếu thông tin bắt buộc, tọa độ 
+không hợp lệ hoặc độ tin cậy phát hiện không đạt ngưỡng đã cấu hình, loại bỏ các kết quả 
+không hợp lệ, tiếp tục theo dõi và xử lý khung hình mới nhất. Server không sử dụng kết 
+quả không hợp lệ để tạo cảnh báo khẳng định về loại đối tượng, khoảng cách hoặc mức độ 
+nguy hiểm. Nếu toàn bộ kết quả liên tục không hợp lệ trong 1 giây, thực hiện theo ngoại lệ 
+3a. 
+5a. Phát hiện nhiều nguy cơ có mức độ nguy hiểm cao cùng lúc. 
+5a.1. Hệ thống (Server) đánh giá và sắp xếp các nguy cơ theo mức độ khẩn cấp dựa trên dữ 
+liệu đáng tin cậy hiện có, ưu tiên nguy cơ có khả năng ảnh hưởng trực tiếp đến người dùng. 
+Nếu không đủ căn cứ xác định nguy cơ nào cần ưu tiên hơn, Server tạo cảnh báo tổng hợp 
+
+--- PAGE 20 ---
+ngắn gọn, ví dụ: “Cảnh báo, có nhiều nguy cơ phía trước. Hãy dừng lại nếu có thể thực 
+hiện an toàn.” Không đưa ra hướng né tránh khi chưa xác định được hướng di chuyển an 
+toàn. Sau đó tiếp tục bước 6. 
+6a. Thông điệp cảnh báo không được App xác nhận tiếp nhận. 
+6a.1. Hệ thống (Server) không nhận được xác nhận tiếp nhận cảnh báo trong vòng 300 mili 
+giây trong khi kết nối WebSocket vẫn hoạt động, kiểm tra trạng thái hiện tại của nguy cơ và 
+thời hạn hiệu lực của cảnh báo. Nếu nguy cơ vẫn tồn tại và cảnh báo còn hiệu lực, Server 
+gửi lại thông điệp cảnh báo một lần với cùng alert_id để tránh tạo cảnh báo trùng lặp. Nếu 
+cảnh báo đã hết hiệu lực hoặc nguy cơ đã thay đổi, Server hủy cảnh báo cũ và tạo cảnh báo 
+mới dựa trên kết quả đánh giá hiện tại nếu cần thiết. 
+7a. App nhận được cảnh báo trùng lặp, đã hết hiệu lực hoặc đã bị hủy. 
+7a.1. Hệ thống (App) kiểm tra alert_id, thời hạn hiệu lực và trạng thái cảnh báo, không 
+phát lại cảnh báo đã được xử lý hoặc cảnh báo không còn hiệu lực, gửi trạng thái xử lý 
+tương ứng đến Server và tiếp tục tiếp nhận các cảnh báo mới. 
+7b. App đang phát nội dung phản hồi thông thường hoặc cảnh báo có mức độ ưu tiên 
+thấp hơn. 
+7b.1. Hệ thống (App) tiếp nhận cảnh báo có mức độ ưu tiên cao hơn, tạm dừng hoặc ngắt 
+nội dung âm thanh đang phát, ưu tiên phát cảnh báo nguy hiểm. Sau khi phát cảnh báo, 
+App kiểm tra hàng đợi âm thanh và trạng thái các cảnh báo hiện tại; chỉ tiếp tục phát nội 
+dung phản hồi thông thường khi không còn cảnh báo khẩn cấp đang chờ xử lý và nội dung 
+phản hồi vẫn còn phù hợp. 
+7c. Không thể tổng hợp hoặc phát nội dung cảnh báo bằng giọng nói. 
+7c.1. Hệ thống (App) phát hiện TTS cục bộ không khả dụng, xảy ra lỗi hoặc không bắt đầu 
+phát nội dung cảnh báo trong vòng 500 mili giây, không tiếp tục chờ tổng hợp giọng nói, 
+sử dụng âm thanh cảnh báo được chuẩn bị sẵn và mẫu rung tương ứng với mức độ nguy 
+hiểm. Nếu thiết bị không thể phát âm thanh, App sử dụng rung thiết bị nếu khả dụng, hiển 
+thị trạng thái lỗi và gửi thông báo SAFETY_PLAYBACK_ERROR đến Server. Việc xử lý 
+lỗi tổng hợp và phát giọng nói thực hiện theo quy trình TTS đã đặc tả. 
+8a. Nguy cơ tạm thời không được phát hiện do bị che khuất hoặc nằm ngoài khung 
+hình. 
+8a.1. Hệ thống (Server) phát hiện đối tượng đang được theo dõi không còn xuất hiện trong 
+kết quả của khung hình hiện tại, chuyển trạng thái theo dõi thành tạm thời mất dấu, duy trì 
+thông tin theo dõi trong tối đa 1 giây để đối chiếu với các khung hình tiếp theo. Nếu phát 
+hiện lại đối tượng, Server tiếp tục theo dõi và đánh giá nguy cơ; nếu không phát hiện lại, 
+Server cập nhật trạng thái không còn được quan sát, hủy các cảnh báo đang chờ không còn 
+hiệu lực. Server không kết luận nguy cơ đã biến mất hoặc người dùng có thể tiếp tục di 
+chuyển an toàn. 
+8b. Người dùng tắt chức năng cảnh báo nguy hiểm hoặc kết thúc phiên hỗ trợ. 
+8b.1. Hệ thống (App) thực hiện theo quy trình thay đổi trạng thái chức năng cảnh báo hoặc 
+kết thúc phiên hỗ trợ, dừng phát và xóa các cảnh báo đang chờ xử lý. 
+8b.2. Hệ thống (Server) dừng chuyển khung hình đến module Safety đối với phiên tương 
+ứng, giải phóng trạng thái theo dõi nguy cơ và hàng đợi cảnh báo, không tiếp tục tạo cảnh 
+báo khi chức năng đã bị tắt hoặc phiên hỗ trợ đã kết thúc. 
+Ngoại lệ chung 1: Mất kết nối Internet hoặc mất kết nối giữa App và Server. 
+Hệ thống thực hiện theo quy trình duy trì và khôi phục kết nối đã đặc tả. App thông báo 
+ngay rằng chức năng cảnh báo nguy hiểm đang bị gián đoạn, không tiếp tục phát các cảnh 
+báo đã hết hiệu lực. Sau khi kết nối được khôi phục, Server sử dụng các khung hình mới để 
+khởi tạo lại trạng thái theo dõi và đánh giá nguy cơ. 
+Ngoại lệ chung 2: Khôi phục khả năng hoạt động của chức năng cảnh báo nguy hiểm. 
+Khi nguyên nhân gây gián đoạn hoặc suy giảm khả năng cảnh báo đã được khắc phục, 
+Server kiểm tra khả năng tiếp nhận hình ảnh, trạng thái module Safety và khả năng xử lý 
+theo thời gian thực. Nếu đáp ứng điều kiện hoạt động ổn định trong tối thiểu 1 giây, Server 
+cập nhật trạng thái chức năng cảnh báo thành hoạt động, gửi thông báo 
+SAFETY_RESTORED đến App. App phát thông báo: “Chức năng cảnh báo nguy hiểm 
+của Hina đã hoạt động trở lại.” Hệ thống tiếp tục quá trình phát hiện và đánh giá nguy cơ 
+dựa trên dữ liệu hình ảnh hiện tại. 
+
+--- PAGE 21 ---
+10. Xử lý hỗ trợ nhiều req trong một phiên  
+Tên quy trình  Kịch bản xử lý nhiều yêu cầu trong một phiên hỗ trợ 
+Thành phần tham 
+gia Người dùng, Hệ thống (App), Hệ thống (Server). 
+Tiền điều kiện  
+Phiên hỗ trợ đã được khởi tạo thành công và có mã định danh phiên (session_id). Kết nối 
+WebSocket giữa App và Server đang được duy trì. Hệ thống đang thu nhận dữ liệu âm 
+thanh, hình ảnh và sẵn sàng tiếp nhận yêu cầu của người dùng. 
+Hậu điều kiện 
+Các yêu cầu của người dùng được tiếp nhận, xử lý và phản hồi lần lượt trong cùng một 
+phiên hỗ trợ. Mỗi yêu cầu được quản lý bằng một mã định danh riêng (request_id). Sau khi 
+hoàn thành xử lý một yêu cầu, hệ thống tiếp tục lắng nghe và sẵn sàng tiếp nhận yêu cầu 
+tiếp theo mà không cần khởi tạo lại phiên. 
+
+--- PAGE 22 ---
+Kịch bản chính 
+1. Hệ thống (App) liên tục thu nhận dữ liệu âm thanh và hình ảnh trong suốt phiên hỗ trợ, 
+sẵn sàng tiếp nhận lời nói mới của người dùng, không phụ thuộc vào trạng thái xử lý của 
+các request trước đó. 
+2. Người dùng đưa ra yêu cầu bằng giọng nói. 
+3. Hệ thống (App) sử dụng VAD để xác định thời điểm bắt đầu và kết thúc lời nói, thu nhận 
+đoạn âm thanh hoàn chỉnh, tạo mã định danh yêu cầu duy nhất (request_id), gán số thứ tự 
+yêu cầu tăng dần trong phiên (request_seq), ghi nhận thời điểm thu nhận và gửi dữ liệu âm 
+thanh kèm session_id, request_id, request_seq đến Server thông qua WebSocket. 
+4. Hệ thống (Server) tiếp nhận request, kiểm tra tính hợp lệ của session_id, request_id và 
+request_seq, lưu dữ liệu âm thanh, khởi tạo thông tin quản lý yêu cầu và gửi thông báo xác 
+nhận đã tiếp nhận đến App. Server kiểm tra trạng thái của các request đã được tiếp nhận 
+trước đó trong phiên. Nếu không có request nghiệp vụ nào chưa hoàn thành, Server chấp 
+nhận request mới, cập nhật trạng thái thành ACCEPTED và đưa request vào hàng đợi đầu 
+vào của module ASR. 
+5. Hệ thống (Server) điều phối request qua các module AI theo quy trình xử lý đã đặc tả. 
+Tại mỗi module, Server kiểm tra khả năng tiếp nhận tác vụ. Nếu module đang khả dụng, 
+Server chuyển dữ liệu đầu vào của request đến module để thực hiện xử lý và cập nhật trạng 
+thái xử lý tương ứng. Nếu module đang bận, Server đưa request vào hàng đợi của module 
+theo thứ tự request_seq. Sau khi module hoàn thành xử lý, Server tiếp nhận kết quả, kiểm 
+tra tính hợp lệ và điều phối request đến module tiếp theo. Các request sử dụng các module 
+độc lập được phép xử lý song song khi tài nguyên đáp ứng. Đối với các request phụ thuộc 
+vào kết quả hoặc ngữ cảnh của request trước đó, Server chỉ tiếp tục xử lý khi đã có đủ 
+thông tin cần thiết. 
+6. Hệ thống (Server) tiếp nhận kết quả xử lý nghiệp vụ, tổng hợp nội dung phản hồi, điều 
+phối đến module TTS theo quy trình tổng hợp giọng nói. Sau khi có kết quả phản hồi, 
+Server lưu nội dung phản hồi kèm session_id, request_id, request_seq và thời điểm hết hiệu 
+lực nếu có vào hàng đợi phản hồi (Response Queue), cập nhật trạng thái request thành 
+RESPONSE_READY. Server kiểm tra thứ tự các request và trạng thái phát phản hồi. Nếu 
+tất cả request có request_seq nhỏ hơn đã hoàn thành hoặc đã kết thúc mà không cần phát 
+phản hồi, Server gửi nội dung phản hồi của request hiện tại đến App và cập nhật trạng thái 
+thành RESPONDING. 
+7. Hệ thống (App) tiếp nhận nội dung phản hồi, kiểm tra session_id, request_id, 
+request_seq và tính hiệu lực của kết quả, thực hiện phát nội dung phản hồi theo quy trình 
+TTS. Tại một thời điểm, App chỉ phát nội dung phản hồi của một request nghiệp vụ. Sau 
+khi phát hoàn tất, App gửi thông báo RESPONSE_COMPLETED kèm request_id đến 
+Server. Trong quá trình phát phản hồi, App vẫn duy trì khả năng thu nhận lời nói mới và 
+thực hiện cơ chế loại bỏ tiếng vọng nhằm hạn chế thu nhận âm thanh do chính thiết bị phát 
+ra. 
+8. Hệ thống (Server) tiếp nhận thông báo RESPONSE_COMPLETED, cập nhật trạng thái 
+kết thúc của request theo kết quả xử lý, ghi nhận thời điểm hoàn thành, cập nhật thông tin 
+ngữ cảnh cần thiết và giải phóng tài nguyên xử lý của request. Server kiểm tra hàng đợi 
+phản hồi; nếu request tiếp theo đã có kết quả hợp lệ, Server tiếp tục gửi nội dung phản hồi 
+theo bước 6. 
+9. Người dùng tiếp tục đưa ra yêu cầu mới bằng giọng nói. 
+10. Hệ thống lặp lại quá trình từ bước 3 đối với mỗi đoạn âm thanh mới. Các request sử 
+dụng request_id và request_seq riêng nhưng giữ nguyên session_id và kết nối WebSocket 
+của phiên hiện tại. 
+Trong suốt quá trình xử lý: Hệ thống thực hiện Use Case Cảnh báo nguy hiểm song song 
+nếu chức năng được bật. Quá trình xử lý và phát cảnh báo nguy hiểm độc lập với hàng đợi 
+xử lý và hàng đợi phản hồi của các request nghiệp vụ thông thường. 
+Ngoại lệ  
+3a. Không thu nhận được dữ liệu âm thanh hợp lệ hoặc không thể gửi dữ liệu âm 
+thanh đến Server. 
+3a.1. Hệ thống thực hiện theo các ngoại lệ tương ứng trong quy trình thu nhận âm thanh và 
+ASR. Các request đã được tiếp nhận trước đó không bị ảnh hưởng. 
+4a. Server nhận được request_id trùng lặp. 
+4a.1. Hệ thống (Server) kiểm tra request_id và dữ liệu âm thanh tương ứng. Nếu request đã 
+được tiếp nhận trước đó và dữ liệu trùng khớp, Server trả về trạng thái hiện tại của request, 
+
+--- PAGE 23 ---
+không khởi tạo hoặc đưa request vào hàng đợi lần thứ hai. Nếu request_id trùng nhưng dữ 
+liệu không khớp, Server từ chối tiếp nhận và gửi thông báo REQUEST_ID_CONFLICT 
+đến App. 
+4b. Server tiếp nhận request mới trong khi vẫn còn request nghiệp vụ trước đó chưa 
+hoàn thành. 
+4b.1. Hệ thống (Server) lưu dữ liệu âm thanh và thông tin định danh của request mới, cập 
+nhật trạng thái thành WAITING_CONFIRMATION, xác định danh sách request trước đó 
+chưa hoàn thành, tạo confirmation_id và gửi thông báo 
+REQUEST_SWITCH_CONFIRMATION_REQUIRED đến App. Server chưa đưa request 
+mới vào hàng đợi ASR và chưa thực hiện bất kỳ tác vụ AI nghiệp vụ nào đối với request 
+mới. Các request trước đó vẫn tiếp tục được xử lý. Nếu có kết quả phản hồi trong thời gian 
+chờ xác nhận, Server lưu kết quả vào hàng đợi phản hồi, chưa phát đến người dùng. 
+4b.2. Hệ thống (App) tiếp nhận thông báo, tạm dừng nội dung phản hồi thông thường đang 
+phát nếu có, phát nội dung: “Hina đang xử lý yêu cầu trước đó. Bạn có muốn dừng yêu cầu 
+trước để thực hiện ngay yêu cầu mới không? Nếu không, Hina sẽ xử lý lần lượt các yêu cầu 
+của bạn.” Sau khi phát hoàn tất câu hỏi xác nhận, App bắt đầu chờ phản hồi của người 
+dùng trong tối đa 5 giây tính đến thời điểm phát hiện người dùng bắt đầu nói. 
+4b.3. Người dùng đưa ra câu trả lời xác nhận bằng giọng nói. 
+4b.4. Hệ thống (App) thu nhận đoạn âm thanh xác nhận, tạo request_id mới cho đoạn âm 
+thanh này và gửi dữ liệu âm thanh kèm session_id, request_id, confirmation_id đến Server. 
+4b.5. Hệ thống (Server) tiếp nhận request xác nhận, sử dụng luồng nhận diện câu trả lời 
+xác nhận có mức ưu tiên riêng để xác định ý muốn của người dùng, không đưa request xác 
+nhận vào hàng đợi xử lý nghiệp vụ thông thường: 
+– Nếu người dùng đồng ý ngắt yêu cầu trước: Server cập nhật các request trước đó thuộc 
+phạm vi xác nhận và chưa hoàn thành thành CANCELLED, loại bỏ các tác vụ đang chờ 
+khỏi hàng đợi của từng module, gửi tín hiệu hủy đến các tác vụ đang thực hiện nếu module 
+hỗ trợ, loại bỏ các kết quả và nội dung phản hồi chưa được phát của các request đã hủy. 
+Server cập nhật request mới thành ACCEPTED, đưa request mới vào hàng đợi ASR với 
+mức ưu tiên cao nhất trong các request nghiệp vụ của phiên và gửi thông báo 
+REQUEST_SWITCH_ACCEPTED đến App. 
+– Nếu người dùng không đồng ý ngắt yêu cầu trước: Server giữ nguyên trạng thái và quá 
+trình xử lý của các request trước đó, cập nhật request mới thành ACCEPTED, đưa request 
+mới vào hàng đợi ASR theo thứ tự request_seq và gửi thông báo 
+REQUEST_SWITCH_REJECTED đến App. Request mới được phép tiếp tục xử lý tại các 
+module đã khả dụng theo bước 5, không bắt buộc chờ toàn bộ quá trình xử lý và phát phản 
+hồi của request trước đó hoàn thành. 
+Server cập nhật trạng thái hoàn thành của request xác nhận và xóa thông tin chờ xác nhận 
+sau khi đã thực hiện quyết định tương ứng. 
+4b.6. Hệ thống (App) tiếp nhận thông báo kết quả xác nhận. Nếu người dùng đồng ý ngắt 
+yêu cầu trước, App dừng và loại bỏ nội dung phản hồi còn lại của các request đã bị hủy, 
+phát thông báo: “Hina đã dừng yêu cầu trước và sẽ thực hiện yêu cầu mới của bạn.” Nếu 
+người dùng không đồng ý ngắt, App phát thông báo: “Hina sẽ tiếp tục yêu cầu trước và xử 
+lý yêu cầu mới của bạn theo thứ tự.”, sau đó tiếp tục phát nội dung phản hồi đang tạm dừng 
+nếu còn hiệu lực. 
+4c. Người dùng không phản hồi câu hỏi xác nhận. 
+4c.1. Hệ thống (App) không phát hiện người dùng bắt đầu nói trong vòng 5 giây kể từ thời 
+điểm phát hoàn tất câu hỏi xác nhận, gửi thông báo 
+REQUEST_CONFIRMATION_TIMEOUT kèm confirmation_id đến Server. 
+4c.2. Hệ thống (Server) kiểm tra trạng thái xác nhận, mặc định người dùng không đồng ý 
+ngắt các request trước đó, giữ nguyên quá trình xử lý của các request đã được chấp nhận, 
+cập nhật request mới thành ACCEPTED, đưa request mới vào hàng đợi ASR theo thứ tự 
+request_seq, xóa thông tin chờ xác nhận và gửi thông báo kết quả đến App. 
+4c.3. Hệ thống (App) phát thông báo: “Hina sẽ xử lý các yêu cầu của bạn theo thứ tự.” và 
+tiếp tục phát nội dung phản hồi đang tạm dừng nếu có. 
+4d. Không xác định được nội dung trả lời xác nhận. 
+4d.1. Hệ thống (Server) không xác định được người dùng đồng ý hay không đồng ý ngắt 
+yêu cầu trước, giữ nguyên trạng thái của các request và gửi yêu cầu xác nhận lại đến App. 
+
+--- PAGE 24 ---
+4d.2. Hệ thống (App) phát nội dung: “Bạn có muốn dừng yêu cầu trước không? Vui lòng 
+trả lời có hoặc không.” và tiếp tục chờ phản hồi trong 5 giây. 
+4d.3. Nếu người dùng đưa ra câu trả lời hợp lệ, hệ thống thực hiện theo bước 4b.4. Nếu 
+người dùng không phản hồi hoặc nội dung xác nhận vẫn không hợp lệ sau một lần hỏi lại, 
+hệ thống thực hiện theo ngoại lệ 4c. 
+4e. Server tiếp nhận thêm request nghiệp vụ mới trong khi đang chờ xác nhận request 
+trước đó. 
+4e.1. Hệ thống (Server) sử dụng luồng nhận diện xác nhận để kiểm tra đoạn âm thanh mới. 
+Nếu đoạn âm thanh không phải nội dung xác nhận hợp lệ và được xác định là một yêu cầu 
+độc lập khác, Server từ chối request vừa tiếp nhận, giữ nguyên request đang chờ xác nhận 
+và gửi thông báo REQUEST_CONFIRMATION_PENDING đến App. 
+4e.2. Hệ thống (App) phát thông báo: “Hina đang chờ bạn xác nhận có muốn dừng yêu cầu 
+trước hay không. Vui lòng trả lời có hoặc không.” và tiếp tục quá trình xác nhận trong giới 
+hạn thời gian và số lần hỏi lại đã quy định. 
+4f. Request mới là nội dung phản hồi cho câu hỏi xác nhận hoặc làm rõ của NLU. 
+4f.1. Hệ thống (Server) căn cứ vào confirmation_id và trạng thái hội thoại để xác định 
+request mới là nội dung phản hồi cho câu hỏi xác nhận hoặc làm rõ đang chờ. Server liên 
+kết request mới với request cần bổ sung thông tin, thực hiện theo quy trình NLU và không 
+yêu cầu người dùng xác nhận ngắt request trước. Đoạn âm thanh phản hồi vẫn được quản 
+lý bằng request_id riêng. 
+5a. Module AI đang xử lý request khác. 
+5a.1. Hệ thống (Server) đưa request vào hàng đợi của module tương ứng, cập nhật trạng 
+thái thành QUEUED, ghi nhận thời điểm bắt đầu chờ. Khi module có khả năng tiếp nhận 
+tác vụ, Server lấy request hợp lệ có mức ưu tiên cao nhất; đối với các request cùng mức ưu 
+tiên, Server lấy theo thứ tự request_seq và tiếp tục xử lý. Việc chờ tại một module không 
+làm gián đoạn quá trình xử lý của các request khác tại các module độc lập. 
+5b. Request vượt quá thời gian chờ hoặc hàng đợi của module đã đạt giới hạn cho 
+phép. 
+5b.1. Hệ thống (Server) kiểm tra thời gian chờ và số lượng tác vụ trong hàng đợi của từng 
+module. Nếu request vượt quá thời gian chờ tối đa hoặc không thể được đưa vào hàng đợi 
+do vượt giới hạn tài nguyên, Server kết thúc xử lý request với trạng thái FAILED, loại bỏ 
+các tác vụ chưa thực hiện của request, tạo nội dung phản hồi: “Hina chưa thể xử lý yêu cầu 
+này do hệ thống đang bận. Bạn vui lòng thử lại.” và đưa nội dung phản hồi vào hàng đợi 
+theo đúng thứ tự request_seq. Các request khác tiếp tục được xử lý. 
+5c. Request phụ thuộc vào kết quả hoặc ngữ cảnh của request trước đó. 
+5c.1. Hệ thống (Server) phát hiện request hiện tại chưa đủ thông tin để tiếp tục xử lý do 
+phụ thuộc vào request trước đó, cập nhật trạng thái thành WAITING_DEPENDENCY và 
+lưu thông tin request liên quan. Khi có đủ thông tin hợp lệ, Server tiếp tục điều phối 
+request đến module tương ứng. Nếu request liên quan bị hủy, thất bại hoặc vượt quá thời 
+gian chờ cho phép, Server thực hiện quy trình làm rõ trong NLU hoặc tạo nội dung phản 
+hồi thông báo chưa đủ thông tin để xử lý. 
+5d. Module AI không khả dụng, xảy ra lỗi, vượt quá thời gian xử lý hoặc trả về kết 
+quả không hợp lệ. 
+5d.1. Hệ thống thực hiện theo ngoại lệ tương ứng trong quy trình ASR, NLU hoặc kịch bản 
+chi tiết của chức năng đang xử lý. Kết quả phản hồi lỗi hoặc nội dung yêu cầu xác nhận 
+được quản lý theo request_id tương ứng và đưa vào hàng đợi phản hồi. Các request khác 
+không phụ thuộc vào request bị lỗi vẫn tiếp tục được xử lý 
+5e. Module AI trả về kết quả của request đã bị hủy. 
+5e.1. Hệ thống (Server) kiểm tra request_id và trạng thái request trước khi sử dụng kết quả. 
+Nếu request đã bị hủy, Server loại bỏ kết quả, không chuyển đến module tiếp theo, không 
+thực hiện TTS và không đưa nội dung vào hàng đợi phản hồi. 
+6a. Request tiếp nhận sau hoàn thành xử lý trước request tiếp nhận trước. 
+6a.1. Hệ thống (Server) lưu kết quả của request đã hoàn thành xử lý trong Response 
+Queue, duy trì trạng thái RESPONSE_READY và chưa gửi nội dung phản hồi đến App. 
+Khi tất cả request có request_seq nhỏ hơn đã hoàn thành phát phản hồi hoặc đã kết thúc mà 
+không cần phát phản hồi, Server kiểm tra tính hiệu lực của kết quả và gửi nội dung phản 
+hồi của request tiếp theo. 
+
+--- PAGE 25 ---
+6b. Nội dung phản hồi không còn hiệu lực trong thời gian chờ phát. 
+6b.1. Hệ thống (Server) kiểm tra thời điểm thu nhận hình ảnh, thời điểm tạo kết quả và thời 
+hạn hiệu lực của nội dung phản hồi. Nếu kết quả liên quan đến vị trí, chuyển động hoặc 
+trạng thái hiện tại của môi trường đã hết hiệu lực, Server loại bỏ nội dung kết quả cũ, tạo 
+nội dung phản hồi: “Thông tin hình ảnh trước đó không còn cập nhật. Bạn vui lòng đưa ra 
+yêu cầu lại.” và giữ nguyên thứ tự phản hồi của request. Đối với các kết quả không phụ 
+thuộc vào trạng thái hiện tại của môi trường, Server tiếp tục gửi phản hồi nếu nội dung vẫn 
+phù hợp với yêu cầu ban đầu. 
+6c. Không thể tổng hợp nội dung phản hồi thành dữ liệu âm thanh. 
+6c.1. Hệ thống thực hiện theo ngoại lệ tương ứng trong quy trình TTS, giữ nguyên 
+request_id và thứ tự phản hồi của request. 
+7a. App nhận được nội dung phản hồi trùng lặp, không đúng thứ tự hoặc thuộc 
+request đã bị hủy. 
+7a.1. Hệ thống (App) kiểm tra session_id, request_id, request_seq và trạng thái phát phản 
+hồi. Đối với nội dung phản hồi trùng lặp hoặc thuộc request đã bị hủy, App loại bỏ kết quả. 
+Đối với nội dung phản hồi không đúng thứ tự, App chưa phát nội dung, gửi yêu cầu đồng 
+bộ trạng thái phản hồi đến Server. App chỉ phát khi xác định nội dung phản hồi thuộc 
+request hợp lệ và đúng thứ tự. 
+7b. App không thể phát nội dung phản hồi. 
+7b.1. Hệ thống thực hiện theo ngoại lệ tương ứng trong quy trình TTS. Nếu không thể phát 
+nội dung phản hồi sau khi thực hiện các phương án thay thế, App gửi thông báo 
+RESPONSE_FAILED kèm request_id đến Server để kết thúc request hiện tại và tiếp tục xử 
+lý phản hồi của request tiếp theo. 
+8a. Server không nhận được thông báo xác nhận hoàn tất phát phản hồi. 
+8a.1. Hệ thống (Server) gửi yêu cầu kiểm tra trạng thái phát phản hồi đến App khi vượt quá 
+thời gian phát dự kiến cộng thêm 3 giây. 
+8a.2. Hệ thống (App) kiểm tra trạng thái phát thực tế và gửi thông tin tương ứng kèm 
+request_id đến Server. 
+8a.3. Hệ thống (Server) đồng bộ trạng thái theo kết quả nhận được. Nếu App vẫn đang phát 
+hoặc đang tạm dừng phản hồi, Server tiếp tục chờ. Nếu App đã hoàn tất hoặc phát thất bại, 
+Server cập nhật trạng thái kết thúc và tiếp tục xử lý hàng đợi phản hồi. Nếu không nhận 
+được phản hồi sau 2 giây, Server đánh dấu trạng thái phát chưa được xác nhận và thực hiện 
+đồng bộ lại trước khi gửi nội dung phản hồi tiếp theo. Các module AI vẫn tiếp tục xử lý 
+những request đã được chấp nhận trong giới hạn tài nguyên cho phép. 
+Ngoại lệ chung 1: Phát hiện nguy hiểm trong quá trình xử lý, phát phản hồi hoặc chờ 
+xác nhận. 
+Hệ thống thực hiện theo Use Case Cảnh báo nguy hiểm. Nội dung cảnh báo được ưu tiên 
+phát trước các nội dung phản hồi và câu hỏi xác nhận thông thường. Thời gian phát cảnh 
+báo không được tính vào thời gian chờ xác nhận. Sau khi xử lý cảnh báo, hệ thống tiếp tục 
+quá trình đang thực hiện nếu nội dung vẫn còn hiệu lực. 
+Ngoại lệ chung 2: Mất kết nối Internet hoặc mất kết nối giữa App và Server. 
+Hệ thống thực hiện theo quy trình duy trì và khôi phục kết nối đã đặc tả. Không sử dụng 
+việc mất kết nối hoặc lỗi thu nhận âm thanh làm căn cứ xác nhận ý muốn của người dùng. 
+ 

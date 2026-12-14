@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hina · Theo dõi dữ liệu</title>
+<style>
+  :root { --bg:#fff; --fg:#1d1d1f; --muted:#6b6b73; --line:#e4e4e8; --soft:#f5f5f7; --bad:#ffe9e9; --warn:#fff3cd; --box:#d6336c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151518; --fg:#ececf0; --muted:#9a9aa3; --line:#2c2c33; --soft:#1e1e23; --bad:#3e1d1d; --warn:#3a3218; --box:#ff6b9d; } }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { position:sticky; top:0; background:var(--bg); border-bottom:1px solid var(--line); padding:10px 16px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; z-index:2; }
+  h1 { font-size:16px; margin:0; } h2 { font-size:14px; margin:20px 16px 8px; }
+  .muted { color:var(--muted); font-size:12px; }
+  .card { border:1px solid var(--line); border-radius:10px; margin:0 16px 12px; padding:12px; }
+  .split { display:grid; grid-template-columns:240px 1fr; gap:12px; }
+  @media (max-width:760px) { .split { grid-template-columns:1fr; } }
+  .frame { position:relative; align-self:start; }
+  .frame img { width:100%; display:block; border-radius:6px; background:var(--soft); min-height:60px; }
+  .frame svg { position:absolute; inset:0; width:100%; height:100%; }
+  .frame rect { fill:none; stroke:var(--box); stroke-width:2; vector-effect:non-scaling-stroke; }
+  .wrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; color:var(--muted); font-weight:500; font-size:12px; padding:4px 8px; }
+  td { padding:5px 8px; border-top:1px solid var(--line); vertical-align:top; }
+  td.nowrap { white-space:nowrap; font-variant-numeric:tabular-nums; }
+  tr.bad td { background:var(--bad); } tr.hit td { background:var(--warn); }
+  pre { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.45 ui-monospace, monospace; max-height:180px; overflow:auto; max-width:46ch; }
+  audio { width:100%; margin-top:8px; }
+  input,textarea,button { font:inherit; padding:6px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+  textarea { width:100%; box-sizing:border-box; min-height:60px; }
+  summary { cursor:pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Hina · Theo dõi dữ liệu</h1>
+  <label><input type="checkbox" id="paused"> Tạm dừng</label>
+  <label>Lọc <input id="filter" placeholder="#1 hoặc mã phiên" size="14"></label>
+  <button id="clear">Xoá màn hình</button>
+  <span class="muted" id="status"></span>
+</header>
+
+<h2>Cảnh báo nguy hiểm: khung hình đang phân tích</h2>
+<div id="safety"><p class="card muted">Chưa có phiên nào gửi ảnh.</p></div>
+
+<h2>Các lượt yêu cầu (mới nhất ở trên)</h2>
+<div id="requests"><p class="card muted">Chưa có yêu cầu nào.</p></div>
+
+<h2>Nhật ký phiên và trạng thái App</h2>
+<div class="card wrap"><table><thead><tr><th>Lúc</th><th>Phiên</th><th>Sự kiện</th><th>Dữ liệu</th></tr></thead><tbody id="session-log"></tbody></table></div>
+
+<details class="card">
+  <summary>Thử riêng bước hiểu yêu cầu (bỏ qua micro)</summary>
+  <form id="nluForm"><textarea id="nluText" maxlength="4000" required placeholder="Đọc chữ giúp tôi"></textarea><button id="nluSubmit">Gửi</button></form>
+  <pre id="nluOutput"></pre>
+</details>
+<p class="card muted">Chỉ mở được trên máy chạy server. Ảnh và bản thu của 10 lượt gần nhất nằm trong bộ nhớ, bị xoá khi phiên đóng.</p>
+
+<script>
+const STEP = {
+  'recv:audio': 'Nhận từ App (RequestWorker)',
+  'audio': 'SpeechInput: chuẩn hoá âm thanh',
+  'asr': 'SpeechInput → Deepgram (giọng nói thành chữ)',
+  'confirmation_asr': 'SpeechInput → Deepgram (câu xác nhận)',
+  'confirmation': 'VoiceCommands: đối chiếu xác nhận',
+  'nlu': 'IntentStep → DeepSeek (hiểu yêu cầu)',
+  'route': 'FeatureRouter: chức năng và câu trả lời',
+  'objects': 'Tìm vật → Roboflow',
+  'filter': 'FindObject: lọc kết quả',
+  'ocr': 'ReadText → DeepSeek OCR',
+  'vision': 'DescribeScene → Qwen VL',
+  'general_qa': 'GeneralChat → DeepSeek',
+  'tts': 'SpeechOutput → DeepInfra (giọng đọc)',
+  'send:AUDIO_RECEIVED': 'Gửi App: đã nhận âm thanh',
+  'send:result': 'Gửi App: câu trả lời',
+  'send:tts': 'Gửi App: file giọng đọc',
+  'send:TTS_FALLBACK': 'Gửi App: để điện thoại tự đọc',
+  'send:error': 'Gửi App: lỗi',
+  'send:alert': 'Gửi App: cảnh báo',
+  'send:alert_clear': 'Gửi App: hết cảnh báo',
+  'mobile': 'App đang hiện/đọc',
+  'connect': 'App kết nối', 'disconnect': 'App ngắt kết nối',
+  'safety': 'Bộ cảnh báo đổi trạng thái', 'safety_playback': 'App phát cảnh báo',
+  'safety_setting': 'App bật/tắt cảnh báo',
+};
+const STATUS = {running:'đang chạy', completed:'xong', failed:'LỖI', cancelled:'đã huỷ', skipped:'bỏ qua'};
+const POSITION = {left:'trái', right:'phải', ahead:'giữa'};
+const HIDDEN = new Set(['seq','t','sid','rid','stage','type','request_id','input','output','ms','status','image','audio']);
+
+let after = 0, hideBefore = 0, polling = false;
+const events = [];
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const clock = (t) => new Date(t * 1000).toLocaleTimeString('vi-VN', {hour12:false}) + '.' + String(Math.floor(t * 1000) % 1000).padStart(3, '0');
+const show = (v) => v === undefined || v === null || v === '' ? '' : `<pre>${esc(typeof v === 'object' ? JSON.stringify(v, null, 1) : v)}</pre>`;
+const rest = (e) => Object.fromEntries(Object.entries(e).filter(([k, v]) => !HIDDEN.has(k) && v !== null && v !== ''));
+const matches = (sid, rid) => { const q = $('filter').value.trim().toLowerCase(); return !q || `${sid} #${rid}`.toLowerCase().includes(q); };
+
+const brief = (e) => ({status: e.status, reason: e.reason || undefined, alerts: (e.messages || []).map((m) => m.alert_text || m.type)});
+
+// Ghép sự kiện ":start" (đầu vào) với sự kiện kết thúc (đầu ra) thành một dòng.
+function steps(list) {
+  const rows = [];
+  for (const e of list) {
+    const started = e.stage.endsWith(':start');
+    const name = started ? e.stage.slice(0, -6) : e.stage;
+    const open = started ? null : rows.findLast((r) => r.name === name && r.open);
+    const extra = rest(e);
+    const cause = [e.error, e.message].filter(Boolean).join(': ');
+    const output = e.status === 'failed' && cause ? [e.output, 'Nguyên nhân: ' + cause].filter((v) => typeof v === 'string').join('\n')
+      : e.output ?? (Object.keys(extra).length ? extra : undefined);
+    if (open) Object.assign(open, {open:false, status:e.status, ms:e.ms, output, input: open.input ?? e.input});
+    else rows.push({name, t:e.t, open:started, status:e.status, ms:e.ms, input:e.input, output: started ? undefined : output});
+  }
+  return rows;
+}
+
+function renderRequests(sessions) {
+  const groups = new Map();
+  for (const e of events) {
+    if (!e.rid || e.seq <= hideBefore || e.stage === 'mobile' && !groups.has(`${e.sid}/${e.rid}`)) continue;
+    const key = `${e.sid}/${e.rid}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(e);
+  }
+  const root = $('requests');
+  if (!groups.size) { root.innerHTML = '<p class="card muted">Chưa có yêu cầu nào.</p>'; return; }
+  root.querySelectorAll(':scope > p').forEach((p) => p.remove());
+  root.querySelectorAll(':scope > [data-key]').forEach((c) => { if (!groups.has(c.dataset.key)) c.remove(); });
+  for (const [key, list] of groups) {
+    const [sid] = key.split('/'), rid = list[0].rid;
+    let card = root.querySelector(`[data-key="${CSS.escape(key)}"]`);
+    if (!card) {
+      card = document.createElement('div');
+      card.className = 'card'; card.dataset.key = key;
+      card.innerHTML = `<b>Lượt #${rid}</b> <span class="muted">phiên ${esc(sid.slice(0, 8))} · ${clock(list[0].t)}</span>
+        <div class="split"><div><div class="frame"><img alt="Ảnh dùng cho lượt này" hidden></div><audio controls preload="none" hidden></audio></div>
+        <div class="wrap"><table><thead><tr><th>Bước</th><th>Nhận vào</th><th>Trả ra</th><th>ms</th><th></th></tr></thead><tbody></tbody></table></div></div>`;
+      root.prepend(card);
+    }
+    card.hidden = !matches(sid, rid);
+    const media = sessions[sid]?.media?.[rid];
+    const image = card.querySelector('img'), audio = card.querySelector('audio');
+    const version = list.filter((e) => e.image).at(-1)?.seq ?? 0;
+    if (media?.image && image.dataset.version !== String(version)) {
+      image.dataset.version = version; image.hidden = false;
+      image.src = `/debug/frame/${encodeURIComponent(sid)}?rid=${rid}&v=${version}`;
+    }
+    if (media?.audio && audio.hidden) { audio.hidden = false; audio.src = `/debug/audio/${encodeURIComponent(sid)}/${rid}`; }
+    const last = String(list.at(-1).seq);
+    if (card.dataset.last === last) continue;
+    card.dataset.last = last;
+    card.querySelector('tbody').innerHTML = steps(list).map((r) => `<tr class="${r.status === 'failed' || r.name === 'send:error' ? 'bad' : ''}">
+      <td>${esc(STEP[r.name] || r.name)}<div class="muted">${clock(r.t)}</div></td><td>${show(r.input)}</td><td>${show(r.output)}</td>
+      <td class="nowrap">${r.ms ?? ''}</td><td class="nowrap">${esc(STATUS[r.status] || r.status || '')}</td></tr>`).join('');
+  }
+}
+
+function renderSafety(sessions) {
+  const live = Object.entries(sessions).filter(([, s]) => s.safety);
+  const root = $('safety');
+  if (!live.length) return;
+  root.querySelectorAll(':scope > p').forEach((p) => p.remove());
+  root.querySelectorAll(':scope > [data-sid]').forEach((c) => { if (!sessions[c.dataset.sid]) c.remove(); });
+  for (const [sid, session] of live) {
+    const s = session.safety;
+    let card = root.querySelector(`[data-sid="${CSS.escape(sid)}"]`);
+    if (!card) {
+      card = document.createElement('div');
+      card.className = 'card split'; card.dataset.sid = sid;
+      card.innerHTML = `<div class="frame"><img alt="Khung hình đang phân tích"><svg viewBox="0 0 1 1" preserveAspectRatio="none"></svg></div><div class="wrap"></div>`;
+      root.append(card);
+    }
+    const image = card.querySelector('img');
+    if (image.dataset.at !== String(s.at)) { image.dataset.at = s.at; image.src = `/debug/safety/${encodeURIComponent(sid)}?v=${s.at}`; }
+    const found = s.detections || [];
+    card.querySelector('svg').innerHTML = found.filter((d) => d.box).map((d) =>
+      `<rect x="${d.box[0]}" y="${d.box[1]}" width="${d.box[2] - d.box[0]}" height="${d.box[3] - d.box[1]}"><title>${esc(d.name)}</title></rect>`).join('');
+    const rows = found.map((d) => `<tr class="${d.decision.startsWith('Cảnh báo') ? 'hit' : ''}">
+      <td>${esc(d.name)} <span class="muted">${esc(d.label)}</span></td><td class="nowrap">${Number(d.confidence).toFixed(2)}</td>
+      <td class="nowrap">${d.area == null ? '' : Math.round(d.area * 100) + '%'}</td><td>${esc(POSITION[d.position] || '')}</td><td>${esc(d.decision)}</td></tr>`).join('');
+    const alerts = (s.messages || []).map((m) => m.alert_text).filter(Boolean);
+    card.querySelector('.wrap').innerHTML = `<b>Phiên ${esc(sid.slice(0, 8))}</b>
+      <div class="muted">${esc(STATUS[s.status] || s.status)}${s.ms == null ? '' : ' · ' + s.ms + ' ms'} · ${clock(s.at)}</div>
+      ${s.reason ? `<p>${esc(s.reason)}</p>` : ''}
+      ${alerts.length ? `<p><b>Đã gửi:</b> ${esc(alerts.join(' | '))}</p>` : ''}
+      ${rows ? `<table><thead><tr><th>Vật</th><th>Độ tin cậy</th><th>% ảnh</th><th>Hướng</th><th>Quyết định</th></tr></thead><tbody>${rows}</tbody></table>` : ''}`;
+  }
+}
+
+function renderSessionLog() {
+  $('session-log').innerHTML = events
+    .filter((e) => e.seq > hideBefore && (!e.rid || e.stage === 'mobile') && matches(e.sid, e.rid))
+    .slice(-80).reverse()
+    .map((e) => `<tr class="${e.status === 'failed' || e.stage === 'send:error' ? 'bad' : ''}"><td class="nowrap muted">${clock(e.t)}</td>
+      <td class="nowrap muted">${esc(e.sid.slice(0, 8))}</td><td>${esc(STEP[e.stage] || e.stage)}</td>
+      <td>${show(e.stage === 'safety' ? brief(e) : e.stage === 'mobile' ? `${e.state}: ${e.message}` : {...rest(e), ...(e.input === undefined ? {} : {input: e.input}), ...(e.status ? {status: e.status} : {})})}</td></tr>`).join('');
+}
+
+async function tick() {
+  if ($('paused').checked || polling) return;
+  polling = true;
+  try {
+    const res = await fetch(`/debug/events?after=${after}`);
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+    if (data.last_seq < after) { location.reload(); return; }
+    events.push(...data.events);
+    if (events.length > 1500) events.splice(0, events.length - 1500);
+    if (data.events.length) after = data.events.at(-1).seq;
+    renderSafety(data.sessions);
+    renderRequests(data.sessions);
+    if (data.events.length) renderSessionLog();
+    $('status').textContent = 'Cập nhật ' + new Date().toLocaleTimeString('vi-VN', {hour12:false});
+  } catch {
+    $('status').textContent = 'Mất kết nối tới server';
+  } finally {
+    polling = false;
+  }
+}
+
+$('clear').onclick = () => { hideBefore = after; $('requests').innerHTML = ''; renderSessionLog(); };
+$('filter').oninput = () => { document.querySelectorAll('#requests [data-key]').forEach((c) => { const [sid, rid] = c.dataset.key.split('/'); c.hidden = !matches(sid, rid); }); renderSessionLog(); };
+$('nluForm').onsubmit = async (event) => {
+  event.preventDefault(); $('nluSubmit').disabled = true; $('nluOutput').textContent = 'Đang gọi…';
+  try {
+    const response = await fetch('/debug/nlu', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text:$('nluText').value})});
+    $('nluOutput').textContent = JSON.stringify(await response.json(), null, 2);
+  } catch { $('nluOutput').textContent = 'Không gọi được.'; }
+  finally { $('nluSubmit').disabled = false; }
+};
+setInterval(tick, 1000);
+tick();
+</script>
+</body>
+</html>

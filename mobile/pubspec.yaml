@@ -12,6 +12,7 @@ dependencies:
   http: ^1.2.0
   web_socket_channel: ^3.0.0
   camera: ^0.11.0
+  image: ^4.5.4
   record: ^7.1.0
   flutter_tts: ^4.0.0
   permission_handler: ^11.3.0
@@ -25,6 +26,12 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/audio/tts-error.wav
+    - assets/audio/safety-alert.wav
+    - assets/audio/cue-listening.wav
+    - assets/audio/cue-sent.wav
+    - assets/voice/
   # Quicksand Regular 400 (SIL OFL, xem assets/fonts/OFL.txt), theo prototype. Đủ dấu tiếng Việt.
   fonts:
     - family: Quicksand

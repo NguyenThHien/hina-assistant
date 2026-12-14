@@ -1,13 +1,17 @@
 # Hina mobile
 
-Flutter Android. Model chạy trên server; xem [cài đặt server](../README.md#cài-đặt) và [màn debug](../README.md#màn-debug).
+Flutter Android. Server gọi các API AI; xem [hướng dẫn API](../docs/api-setup.md).
+
+Cấu trúc thư mục `lib`: [docs/structure.md](../docs/structure.md).
+
+Nút **Kiểm tra lại** dùng khi camera, micro hoặc máy chủ chưa sẵn sàng.
 
 ## USB
 
-Chạy gateway và các model trước. Bật gỡ lỗi USB, cắm điện thoại, mở khóa và cho phép kết nối. Các lệnh dưới đây dùng khi chỉ có một thiết bị; cần `flutter` trong PATH.
+Chạy Server trước. Bật gỡ lỗi USB, cắm điện thoại, mở khóa và cho phép kết nối. Các lệnh dưới đây dùng khi chỉ có một thiết bị; cần `flutter` trong PATH.
 
 ```powershell
-Set-Location D:\Hina\mobile
+Set-Location D:\Hina-Assistant\mobile
 $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 & $adb devices -l
 & $adb reverse tcp:8000 tcp:8000
@@ -26,25 +30,25 @@ Cấp quyền camera/micro. Giữ cáp khi dùng bản USB; chạy lại `revers
 5. Build và cài APK:
 
 ```powershell
-Set-Location D:\Hina\mobile
+Set-Location D:\Hina-Assistant\mobile
 flutter pub get
 flutter build apk --debug --dart-define-from-file=.env
 ```
 
-APK ở `D:\Hina\mobile\build\app\outputs\flutter-apk\app-debug.apk`. Chuyển file sang điện thoại và cài; sau đó không cần USB. Máy tính vẫn phải chạy server/model. Đổi IP thì cập nhật cấu hình và build lại. Kết nối Wi-Fi trên mạng đã thử trước đây chưa được xác nhận hoạt động.
+APK ở `D:\Hina-Assistant\mobile\build\app\outputs\flutter-apk\app-debug.apk`. Chuyển file sang điện thoại và cài; sau đó không cần USB. Máy tính vẫn phải chạy Server. Đổi IP thì cập nhật cấu hình và build lại. Cần kiểm tra truy cập trên mạng Wi-Fi thực tế của bạn.
 
 ## Sử dụng
 
-Bấm **Bắt đầu trò chuyện** → nói yêu cầu → **Dừng và gửi** → đợi trả lời. Bấm **Ghi âm lại** để hỏi tiếp. Kết thúc phiên cần xác nhận.
+Bấm **Bắt đầu** hoặc chạm màn hình → nói yêu cầu → ngừng nói 1,5 giây (hoặc chạm) thì Hina tự gửi → đợi trả lời → chạm để hỏi tiếp. Nút **Kết thúc**, giữ màn hình 5 giây hoặc nói "Hina kết thúc" để dừng phiên.
 
-Bắt đầu bằng giọng nói thì tự gửi sau khoảng 1 giây im lặng; tổng bản thu tối đa 10 giây. Giữ app ở màn hình trước. VAD chưa nhận riêng từ khóa “Hina ơi”; app bị buộc dừng phải mở lại thủ công.
+Tiếng bíp đi lên là bắt đầu ghi, đi xuống là đã gửi. Mỗi câu tối đa 10 giây; không nói gì trong 6 giây thì Hina hỏi lại. App chỉ nghe sau khi bạn bấm hoặc chạm.
 
 ## Cấu hình và kiểm tra
 
 `mobile/.env` chỉ chứa cấu hình công khai; không đặt API key hoặc JWT secret trong app. Emulator dùng `http://10.0.2.2:8000`; bản triển khai Internet cần HTTPS/WSS.
 
 ```powershell
-Set-Location D:\Hina\mobile
+Set-Location D:\Hina-Assistant\mobile
 flutter analyze
 flutter test
 ```

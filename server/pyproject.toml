@@ -9,17 +9,7 @@ dependencies = [
     "pyjwt>=2.9",
     "httpx>=0.27",
     "pillow>=10",
-    "python-multipart>=0.0.20",
 ]
-
-# Cài từng model trong môi trường riêng để tách dependency Paddle và PyTorch.
-[project.optional-dependencies]
-model-asr = ["torch>=2.6,<3", "transformers>=4.49,<5", "numpy>=1.26"]
-model-text = ["paddleocr>=3.0,<4", "paddlepaddle>=3.0,<4"]
-model-ocr = ["vietocr>=0.3.13", "torch>=2.6,<3", "torchvision>=0.21", "numpy>=1.26,<2"]
-model-objects = ["ultralytics>=8.3,<9"]
-model-vlm = ["torch>=2.6,<3", "torchvision>=0.21", "transformers>=4.49,<5"]
-model-tts = ["torch>=2.6,<3", "transformers>=4.49,<5", "numpy>=1.26", "uroman>=1.3"]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]
